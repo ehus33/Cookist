@@ -126,6 +126,19 @@ func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Req
 		jsonError(rw, 404, "not_found", "Form not found.")
 		return
 	}
+	d, err = w.ownedDeployment(d)
+	if err != nil {
+		w.formStorageError(rw, err)
+		return
+	}
+	role := "customer_admin"
+	if d.TenantID == "owner" {
+		role = "platform_owner"
+	}
+	if err := w.requireSiteFeatures(r.Context(), deploymentAccess{TenantID: d.TenantID, Role: role}, d.ID, design); err != nil {
+		w.billingError(rw, err)
+		return
+	}
 	name, email, message := strings.TrimSpace(r.PostForm.Get("name")), strings.TrimSpace(r.PostForm.Get("email")), strings.TrimSpace(r.PostForm.Get("message"))
 	address, emailErr := mail.ParseAddress(email)
 	if name == "" || len(name) > 160 || len(email) > 254 || emailErr != nil || address.Address != email ||

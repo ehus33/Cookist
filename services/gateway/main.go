@@ -296,6 +296,12 @@ func main() {
 	default:
 		log.Fatal("COOKIST_SELF_SERVICE_BILLING must be true or false")
 	}
+	if product := os.Getenv("COOKIST_FEATURE_PRODUCT_ID"); product != "" {
+		if deployments == nil || deployments.billing == nil || localAccess || !strings.HasPrefix(product, "prod_") {
+			log.Fatal("feature billing requires hosted Stripe billing and a Stripe product ID")
+		}
+		deployments.featureProduct = product
+	}
 	handler, err := newGateway(
 		coreURL, env("WEB_DIST", "apps/web/dist"),
 		strings.Split(env("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080"), ","),

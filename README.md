@@ -67,6 +67,56 @@ only a packaging check, not a production deployment artifact. Restoring the
 newer dynamic-app and actual-cost billing source remains a separate deployment
 prerequisite.
 
+## Per-site feature billing (opt-in)
+
+Set `COOKIST_FEATURE_PRODUCT_ID` to an active Stripe product in the configured
+test/live mode to replace the blanket account-subscription gate with per-site
+hosting and feature purchases. Hosted Stripe billing, verified Cognito identity
+and organization roles are still required. Leave the variable unset to preserve
+legacy behavior. No existing subscription is cancelled or migrated automatically.
+Keep the legacy recurring-price configuration for management of older subscriptions.
+
+Accounts, editor previews and private drafts are free in this mode. Each paid site
+has hosting at **$9/month**, optional contact forms at **+$5/month**, waitlist forms
+at **+$5/month**, or both form types at **+$8/month**, and a catalog at **+$10/month**.
+For example, a store costs $19/month including hosting, and all features cost
+$27/month. These are USD subscriptions; existing themes, layout elements and edits
+do not add charges. Each feature is charged once per site, not once per block.
+The server calculates the package price; the browser never supplies price IDs,
+amounts, customers or organization IDs.
+
+Select add-ons before checkout. A billing site ID is reserved before provisioning,
+included in saved builder drafts and tied to the organization. After Stripe payment,
+publish the draft using that ID. Merely returning from Checkout never grants access:
+the server verifies a matching active, paid monthly subscription for that site's
+product, exact package amount and feature selection. Changing a builder design
+cannot enable unpurchased features. Public forms also check current payment status.
+The subscription starts at checkout, before provisioning; failed or unused
+deployments do not automatically cancel it or refund the initial payment.
+Organization permissions, owner/local exemptions and deployment quotas remain.
+The existing 20-product catalog limit and shared 1,000-entry inbox/per-form rate
+limits remain; this is not unlimited hosting or an automated traffic-overage plan.
+
+`GET /api/billing/site` lists the administrator's billing sites, including reserved
+or resource-deleted sites. `POST /api/billing/site` accepts `siteId` (optional for
+new checkout), `contact`, `waitlist`, `catalog` and `portal`. The UI provides a
+portal and a way to resume reserved billing sites. Save your design before leaving
+for Stripe; an unsaved editor is not restored automatically.
+
+Older sites and changes to a previously purchased package require operator-reviewed
+migration. Existing account subscriptions remain visible through the legacy billing
+portal and are not charged again automatically. A separate Stripe customer is
+created for each billing site so its subscription and cancellation stay isolated.
+Deleting AWS resources does **not** cancel the subscription: cancel it in that site's
+portal as well. Cancelling payment blocks publishing/forms but does not automatically
+remove already-public static pages or delete AWS resources; the operator must clean
+up retained resources to stop hosting costs. Automated suspension/overage enforcement
+is not included. Review these lifecycle limitations before enabling this mode publicly.
+
+This change does not deploy, enable live Stripe payments or restore the newer
+dynamic-database source. Database cost attribution and usage-billing readiness
+remain separate prerequisites, not something this feature model bypasses.
+
 ## Managed Terraform deployments
 
 When enabled, **New deployment** starts a background Terraform apply for a
