@@ -594,11 +594,15 @@ func TestDeploymentLimitSerializesFourthSlotAcrossWorkers(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		_, err := os.Stat(filepath.Join(w.root, ".worker.lock"))
-		if errors.Is(err, os.ErrNotExist) {
+		_, operationErr := os.Stat(filepath.Join(w.root, ".operation.lock"))
+		workerReleased := errors.Is(err, os.ErrNotExist)
+		operationReleased := errors.Is(operationErr, os.ErrNotExist)
+		// The worker lock is removed before the deferred operation-lock release.
+		if workerReleased && operationReleased {
 			break
 		}
-		if err != nil || time.Now().After(deadline) {
-			t.Fatalf("fourth deployment did not release the worker: %v", err)
+		if (err != nil && !workerReleased) || (operationErr != nil && !operationReleased) || time.Now().After(deadline) {
+			t.Fatalf("fourth deployment did not release its locks: worker=%v, operation=%v", err, operationErr)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
