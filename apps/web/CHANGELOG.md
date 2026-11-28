@@ -1,5 +1,11 @@
 # @cookist/web
 
+## 1.8.0
+
+### Minor Changes
+
+- fc75021: Add private account-scoped builder drafts, safe HTML-only republishing of saved builder sites, reusable startup sections, and working contact/waitlist forms with a tenant-protected submission inbox, consent, honeypot protection, rate limits and bounded storage.
+
 ## 1.7.2
 
 ### Patch Changes
