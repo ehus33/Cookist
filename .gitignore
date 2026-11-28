@@ -10,6 +10,8 @@ dist/
 **/local.properties
 *.log
 *.tsbuildinfo
+/services/gateway/gateway
+/services/gateway/gateway.exe
 data/king_county_food_establishments.json
 .env
 .env.*

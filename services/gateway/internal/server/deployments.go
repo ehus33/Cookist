@@ -1,9 +1,8 @@
-package main
+package server
 
 import (
 	"context"
 	"crypto/rand"
-	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -20,6 +19,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"cookist/gateway/assets"
+	"cookist/gateway/terraform"
 )
 
 type deploymentRequest struct {
@@ -88,11 +90,8 @@ var idPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
 var websiteURLPattern = regexp.MustCompile(`^https://[a-z0-9-]+\.cloudfront\.net$`)
 var paymentLinkPattern = regexp.MustCompile(`^https://buy\.stripe\.com/(?:test_)?[A-Za-z0-9]+$`)
 
-//go:embed terraform/site/*.tf terraform/site/.terraform.lock.hcl
-var siteTerraform embed.FS
-
-//go:embed assets/site_styles.css
-var siteStylesCSS string
+var siteTerraform = terraform.Files
+var siteStylesCSS = assets.SiteStylesCSS
 
 var siteFaviconURL = "data:image/svg+xml," + url.PathEscape(
 	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#262a28"/><path d="M9 10h14M9 16h14M9 22h9" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>`)
@@ -782,12 +781,12 @@ func writeTerraformConfig(dir string, req deploymentRequest, account, id string)
 	if err != nil {
 		return err
 	}
-	files, err := siteTerraform.ReadDir("terraform/site")
+	files, err := siteTerraform.ReadDir("site")
 	if err != nil {
 		return fmt.Errorf("read embedded Terraform templates: %w", err)
 	}
 	for _, file := range files {
-		data, err := siteTerraform.ReadFile("terraform/site/" + file.Name())
+		data, err := siteTerraform.ReadFile("site/" + file.Name())
 		if err != nil {
 			return fmt.Errorf("read Terraform template %s: %w", file.Name(), err)
 		}

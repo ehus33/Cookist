@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"context"
@@ -398,12 +398,12 @@ func TestDeploymentPersistsStateAndSerializesJobs(t *testing.T) {
 	if !strings.Contains(variables["page_html"], `<body class="generated-site site-style-warm">`) {
 		t.Fatal("selected style was not written to the generated site")
 	}
-	files, err := siteTerraform.ReadDir("terraform/site")
+	files, err := siteTerraform.ReadDir("site")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, file := range files {
-		want, err := siteTerraform.ReadFile("terraform/site/" + file.Name())
+		want, err := siteTerraform.ReadFile("site/" + file.Name())
 		if err != nil {
 			t.Fatal(err)
 		}
