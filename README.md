@@ -28,15 +28,36 @@ configuration checks do not create a site or prove a full Terraform apply.
 
 ## Source layout
 
+- [Apps](apps/): web application and Android/iOS shells.
 - [App](apps/web/src/app/): application screen and its integration tests.
 - [Authentication](apps/web/src/features/auth/): Cognito sign-in and session handling.
 - [Builder](apps/web/src/features/builder/): visual editor, page blocks and startup sections.
+- [Billing](apps/web/src/features/billing/): per-site pricing, checkout and billing accounts.
 - [Shared](apps/web/src/shared/): API helpers, domain validation and shared types.
+- [Services](services/): backend services, including the Go gateway.
+- [Gateway server](services/gateway/internal/server/): HTTP routing, authorization,
+  deployment worker, billing, builder and forms, with their tests.
 - [Gateway assets](services/gateway/assets/): styles shared by previews and generated sites.
+- [Gateway Terraform](services/gateway/terraform/): embedded site templates and provider lock file.
+- [Scripts](scripts/): local startup, environment and build helpers.
+- [Data](data/): downloaded input data; the local dataset is not committed.
+- [Skills](skills/): repository automation guidance.
+- [Workflows](.github/workflows/): continuous integration.
 
-Feature tests live alongside their source. Gateway Go files stay in one directory
-because they share a package; Terraform modules remain in its `terraform/` folder.
+Feature tests live alongside their source. The gateway root contains only its
+small [entry point](services/gateway/main.go), Go manifests, Dockerfile and
+implementation/resource directories. Its implementation shares the internal
+`server` package, preserving private helpers without exporting feature internals.
+Styles and Terraform templates are embedded by their resource packages; their
+filesystem locations are unchanged.
 Root manifests, environment configuration and runtime data stay in their existing locations.
+
+Generated dependencies, build outputs and local tool/runtime directories are hidden
+in the VS Code Explorer by [workspace settings](.vscode/settings.json), not deleted.
+They remain available to builds and command-line tools. Remove an exclusion there
+to show it again. Use `.\scripts\start.ps1` for the local gateway build: its executable
+goes in the ignored `.tools/` directory. Bare `go build` outputs in the gateway
+source folder are also ignored; binaries are not source files.
 
 ## Run on Windows
 
