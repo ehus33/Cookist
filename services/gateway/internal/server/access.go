@@ -44,6 +44,7 @@ type deploymentAccess struct {
 	PaymentRequired  bool   `json:"paymentRequired"`
 	CanCheckout      bool   `json:"canCheckout"`
 	CanManageBilling bool   `json:"canManageBilling"`
+	CanConnectDomain bool   `json:"canConnectDomain,omitempty"`
 	BillingModel     string `json:"billingModel,omitempty"`
 }
 

@@ -138,6 +138,39 @@ This change does not deploy, enable live Stripe payments or restore the newer
 dynamic-database source. Database cost attribution and usage-billing readiness
 remain separate prerequisites, not something this feature model bypasses.
 
+## Custom domains (operator-assisted pilot)
+
+Set `COOKIST_CUSTOM_DOMAINS_ENABLED=true` on a test gateway with deployments
+enabled. An administrator can open **Manage custom domain** on a ready site.
+The pilot supports one direct, DNS-only CNAME subdomain per site (for example
+`www.example.com`), not apex/flattened records or proxy mode. The customer adds
+the displayed TXT record and keeps it in place. The existing CloudFront link
+continues to work.
+
+After checking the TXT value from public DNS against the site's saved request,
+the operator provisions a [DNS-validated ACM certificate in `us-east-1`](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cnames-and-https-requirements.html)
+and attaches the hostname and certificate to the existing distribution. Make the
+change in that site's **retained Terraform configuration** (the distribution's
+`aliases` and `viewer_certificate`), not directly in the CloudFront console.
+Use a reviewed in-place plan, coordinate with the worker so no other operation can
+run against that state, and stop if the plan includes any unrelated resource
+changes. Keep the ACM validation record for renewals. Once the distribution is
+deployed, the customer adds the CNAME and selects **Check domain status**.
+Cookist checks DNS and HTTPS, then shows the branded link. This pilot does not
+automate certificate or alias changes or add AWS permissions. To remove/change a
+hostname, coordinate DNS, the Terraform alias/certificate, and removal of the
+site's `custom-domain.json` with the operator; remove the CNAME before deleting
+the site so it does not point at a decommissioned distribution.
+
+For the registrar experiment, [create a Namecheap Sandbox account](https://www.namecheap.com/support/api/intro/),
+enable API access and allowlist your public IPv4. Set `NAMECHEAP_SANDBOX_USERNAME`,
+`NAMECHEAP_SANDBOX_API_KEY`, and `NAMECHEAP_SANDBOX_CLIENT_IP` in the local shell
+(not in source), then run `.\scripts\Test-NamecheapSandbox.ps1 -Domain example.com`.
+It checks `.com` availability by default. To exercise registration with synthetic
+contacts, use `-RegisterInSandbox` and a unique, available, non-premium `.com` test
+name. Both commands are restricted to Namecheap Sandbox. Live purchases, pricing
+and renewals are not exposed in the app.
+
 ## Managed Terraform deployments
 
 When enabled, **New deployment** starts a background Terraform apply for a

@@ -11,6 +11,37 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it('shows custom DNS instructions while keeping the preview link and waits for HTTPS', async () => {
+  const id = 'a'.repeat(32);
+  const site = { id, name: 'Business', region: 'us-west-2', status: 'ready', url: 'https://example.cloudfront.net' };
+  const dns = { hostname: 'www.example.com', txtName: '_cookist.www.example.com', txtValue: 'b'.repeat(32), cnameTarget: 'example.cloudfront.net' };
+  let configured = false;
+  const api = vi.spyOn(apiModule, 'api').mockImplementation(async (path, _, options) => {
+    if (path === '/api/deployment-access') return { ...ownerAccess, canConnectDomain: true };
+    if (path === '/api/deployments') return [site];
+    if (path === `/api/deployments/${id}/domain`) {
+      if (options?.method === 'PUT') {
+        configured = true;
+        return { ...dns, status: 'awaiting_verification' };
+      }
+      return configured ? { ...dns, status: 'live' } : { status: 'not_configured' };
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  render(<App authenticatedSession={session} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Manage custom domain' }));
+  fireEvent.change(await screen.findByLabelText('Domain you already own'), { target: { value: dns.hostname } });
+  fireEvent.click(screen.getByRole('button', { name: 'Get DNS instructions' }));
+  expect(await screen.findByText(dns.txtName)).toBeInTheDocument();
+  expect(api).toHaveBeenCalledWith(`/api/deployments/${id}/domain`, session, expect.objectContaining({
+    method: 'PUT', body: { hostname: dns.hostname },
+  }));
+  expect(screen.getByRole('link', { name: 'Open site' })).toHaveAttribute('href', site.url);
+  expect(screen.queryByRole('link', { name: 'Open custom domain' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Check domain status' }));
+  expect(await screen.findByRole('link', { name: 'Open custom domain' })).toHaveAttribute('href', 'https://www.example.com');
+});
+
 it('explains missing membership without claiming Stripe checkout is unavailable', async () => {
   vi.spyOn(apiModule, 'api').mockResolvedValue({
     role: 'none', subscribed: false, paymentRequired: true,

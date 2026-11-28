@@ -270,6 +270,16 @@ func Run() {
 	default:
 		log.Fatal("COOKIST_DEPLOYMENTS_ENABLED must be true or false")
 	}
+	switch env("COOKIST_CUSTOM_DOMAINS_ENABLED", "false") {
+	case "false":
+	case "true":
+		if deployments == nil {
+			log.Fatal("custom domains require the deployment worker")
+		}
+		deployments.customDomains = true
+	default:
+		log.Fatal("COOKIST_CUSTOM_DOMAINS_ENABLED must be true or false")
+	}
 	switch env("COOKIST_BILLING_ENABLED", "false") {
 	case "false":
 	case "true":

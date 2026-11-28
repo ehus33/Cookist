@@ -7,6 +7,7 @@ import { blockError, isPageBlock } from '../features/builder/pageBlocks';
 import type { PageBlock } from '../features/builder/pageBlocks';
 import '../../../../services/gateway/assets/site_styles.css';
 import { SiteBilling, SiteBillingAccounts } from '../features/billing/SiteBilling';
+import { SiteDomain } from '../features/domains/SiteDomain';
 
 type DeploymentTemplate = 'blank' | 'business' | 'storefront' | 'builder';
 type ProductDraft = { id: number; name: string; description: string; price: string; paymentLink: string };
@@ -55,7 +56,7 @@ function isBuilderDesign(value: unknown): value is BuilderDesign {
     && (design.draftProducts === undefined || (Array.isArray(design.draftProducts) && design.draftProducts.every(product =>
       product && typeof product === 'object' && ['name', 'description', 'price', 'paymentLink'].every(key => typeof product[key] === 'string'))));
 }
-type DeploymentAccess = { role: string; subscribed: boolean; paymentRequired: boolean; canList: boolean; canCreate: boolean; canDelete: boolean; canCheckout?: boolean; canManageBilling?: boolean; billingModel?: 'site-features' };
+type DeploymentAccess = { role: string; subscribed: boolean; paymentRequired: boolean; canList: boolean; canCreate: boolean; canDelete: boolean; canCheckout?: boolean; canManageBilling?: boolean; canConnectDomain?: boolean; billingModel?: 'site-features' };
 
 function isDeploymentAccess(value: unknown): value is DeploymentAccess {
   if (!value || typeof value !== 'object') return false;
@@ -67,6 +68,7 @@ function isDeploymentAccess(value: unknown): value is DeploymentAccess {
     && typeof access.paymentRequired === 'boolean'
     && (access.canCheckout === undefined || typeof access.canCheckout === 'boolean')
     && (access.canManageBilling === undefined || typeof access.canManageBilling === 'boolean')
+    && (access.canConnectDomain === undefined || typeof access.canConnectDomain === 'boolean')
     && (access.billingModel === undefined || access.billingModel === 'site-features');
 }
 
@@ -526,6 +528,8 @@ export function App({ authenticatedSession, onSignOut, authError }: {
           {currentAccess?.canDelete && <button type="button" disabled={draftBusy} onClick={() => void loadInbox(deployment)}>Submissions for {deployment.name}</button>}
           {deployment.url && currentAccess && !currentAccess.paymentRequired &&
             <a href={deployment.url} target="_blank" rel="noreferrer">Open site</a>}
+          {deployment.status === 'ready' && deployment.url && currentAccess?.canConnectDomain && authenticatedSession &&
+            <SiteDomain key={`${authenticatedSession.actorId}:${deployment.id}`} session={authenticatedSession} siteId={deployment.id} />}
           {deployment.status === 'failed' && <small>Deployment failed. An operator must inspect the private Terraform log and state.</small>}
           {deployment.status === 'running' && <small>If the server was interrupted, an operator must check the worker and state before trying again.</small>}
           {deployment.status === 'deleting' && <small>Deleting AWS resources. State is retained until cleanup succeeds.</small>}

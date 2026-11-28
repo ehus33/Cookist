@@ -82,8 +82,6 @@ func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Req
 			return
 		}
 	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	dir := filepath.Join(w.root, parts[0])
 	d, err := readDeployment(dir, parts[0])
 	if errors.Is(err, os.ErrNotExist) {
@@ -94,10 +92,21 @@ func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Req
 		w.formStorageError(rw, err)
 		return
 	}
-	if d.Status != "ready" || !websiteURLPattern.MatchString(d.URL) || r.Header.Get("Origin") != d.URL {
+	origin := r.Header.Get("Origin")
+	if d.Status != "ready" || !websiteURLPattern.MatchString(d.URL) ||
+		(origin != d.URL && !w.customFormOrigin(r.Context(), dir, d, origin)) {
 		jsonError(rw, 403, "origin_not_allowed", "Submit this form from the published site.")
 		return
 	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	current, err := readDeployment(dir, parts[0])
+	if err != nil || current.Status != "ready" || current.URL != d.URL ||
+		current.TenantID != d.TenantID || current.CreatedBy != d.CreatedBy {
+		jsonError(rw, 409, "site_changed", "Reload the published site and try again.")
+		return
+	}
+	d = current
 	data, err := os.ReadFile(filepath.Join(dir, "design.json"))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -209,7 +218,7 @@ func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Req
 	rw.Header().Set("Cache-Control", "no-store")
 	rw.Header().Set("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'")
 	rw.WriteHeader(http.StatusCreated)
-	fmt.Fprintf(rw, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Submission received</title><h1>Thank you</h1><p>Your submission was saved for this business.</p><a href="%s">Back to site</a></html>`, html.EscapeString(d.URL))
+	fmt.Fprintf(rw, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Submission received</title><h1>Thank you</h1><p>Your submission was saved for this business.</p><a href="%s">Back to site</a></html>`, html.EscapeString(origin))
 }
 
 func (w *deploymentWorker) submissionsRoute(rw http.ResponseWriter, r *http.Request, access deploymentAccess) bool {

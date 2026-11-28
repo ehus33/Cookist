@@ -78,6 +78,9 @@ type deploymentWorker struct {
 	billing                                  *stripeBilling
 	featureProduct                           string
 	publicOrigin                             string
+	customDomains                            bool
+	domainResolver                           domainDNS
+	domainHTTPSProbe                         func(context.Context, string, string) bool
 	formRates                                map[string]submissionRate
 	client                                   *http.Client
 	mu                                       sync.Mutex
@@ -187,10 +190,11 @@ func (w *deploymentWorker) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		}
 		rw.Header().Set("Content-Type", "application/json")
 		rw.Header().Set("Cache-Control", "no-store")
+		access.CanConnectDomain = w.customDomains && access.CanCreate && (access.Role == "platform_owner" || access.Role == "customer_admin")
 		_ = json.NewEncoder(rw).Encode(access)
 		return
 	}
-	if w.builderDesignRoute(rw, r, access) || w.submissionsRoute(rw, r, access) {
+	if w.customDomainRoute(rw, r, access) || w.builderDesignRoute(rw, r, access) || w.submissionsRoute(rw, r, access) {
 		return
 	}
 	action := "list"
