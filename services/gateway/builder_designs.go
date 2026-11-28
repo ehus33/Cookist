@@ -102,6 +102,9 @@ func readBuilderRequest(rw http.ResponseWriter, r *http.Request) (deploymentRequ
 }
 
 func validateBuilderDraft(req deploymentRequest) error {
+	if req.BillingSiteID != "" && !idPattern.MatchString(req.BillingSiteID) {
+		return errors.New("The draft billing site must be a valid site ID.")
+	}
 	if req.Template != "builder" {
 		return errors.New("Saved drafts require the builder template.")
 	}
@@ -402,6 +405,10 @@ func (w *deploymentWorker) builderDeploymentDesign(rw http.ResponseWriter, r *ht
 	}
 	if req.Template != "builder" || req.Region != d.Region {
 		jsonError(rw, 400, "immutable_settings", "The builder template and deployment region cannot be changed.")
+		return
+	}
+	if err := w.requireSiteFeatures(r.Context(), access, id, req); err != nil {
+		w.billingError(rw, err)
 		return
 	}
 	req.FormOrigin = w.publicOrigin

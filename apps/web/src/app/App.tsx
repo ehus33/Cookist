@@ -6,6 +6,7 @@ import { SiteEditor } from '../features/builder/SiteEditor';
 import { blockError, isPageBlock } from '../features/builder/pageBlocks';
 import type { PageBlock } from '../features/builder/pageBlocks';
 import '../../../../services/gateway/assets/site_styles.css';
+import { SiteBilling, SiteBillingAccounts } from '../features/billing/SiteBilling';
 
 type DeploymentTemplate = 'blank' | 'business' | 'storefront' | 'builder';
 type ProductDraft = { id: number; name: string; description: string; price: string; paymentLink: string };
@@ -33,7 +34,7 @@ function isSiteStyle(value: unknown): value is SiteStyle {
   return siteStyles.some(style => style.id === value);
 }
 type Deployment = { id: string; name: string; region: string; status: 'running' | 'ready' | 'failed' | 'deleting' | 'cleanup_failed'; url?: string; style?: SiteStyle; canEdit?: boolean; lastUpdateError?: string };
-type BuilderDesign = { name: string; region: string; template: 'builder'; style: SiteStyle; businessName: string; listTitle: string; items: string; blocks: PageBlock[]; products?: StoreProduct[]; draftProducts?: Omit<ProductDraft, 'id'>[]; draftDeploymentId?: string };
+type BuilderDesign = { name: string; region: string; template: 'builder'; style: SiteStyle; businessName: string; listTitle: string; items: string; blocks: PageBlock[]; products?: StoreProduct[]; draftProducts?: Omit<ProductDraft, 'id'>[]; draftDeploymentId?: string; billingSiteId?: string };
 type Lead = { id: string; formId: string; kind: string; name: string; email: string; message: string; createdAt: string };
 function isLead(value: unknown): value is Lead {
   if (!value || typeof value !== 'object') return false;
@@ -46,6 +47,7 @@ function isBuilderDesign(value: unknown): value is BuilderDesign {
   return ['name', 'region', 'businessName', 'listTitle', 'items'].every(key => typeof design[key] === 'string')
     && design.template === 'builder' && isSiteStyle(design.style)
     && (design.draftDeploymentId === undefined || (typeof design.draftDeploymentId === 'string' && /^[a-f0-9]{32}$/.test(design.draftDeploymentId)))
+    && (design.billingSiteId === undefined || (typeof design.billingSiteId === 'string' && /^[a-f0-9]{32}$/.test(design.billingSiteId)))
     && Array.isArray(design.blocks) && design.blocks.length <= 40 && design.blocks.every(isPageBlock)
     && (design.products === undefined || (Array.isArray(design.products) && design.products.every(product =>
       product && typeof product === 'object' && typeof product.name === 'string' && typeof product.description === 'string'
@@ -53,7 +55,7 @@ function isBuilderDesign(value: unknown): value is BuilderDesign {
     && (design.draftProducts === undefined || (Array.isArray(design.draftProducts) && design.draftProducts.every(product =>
       product && typeof product === 'object' && ['name', 'description', 'price', 'paymentLink'].every(key => typeof product[key] === 'string'))));
 }
-type DeploymentAccess = { role: string; subscribed: boolean; paymentRequired: boolean; canList: boolean; canCreate: boolean; canDelete: boolean; canCheckout?: boolean; canManageBilling?: boolean };
+type DeploymentAccess = { role: string; subscribed: boolean; paymentRequired: boolean; canList: boolean; canCreate: boolean; canDelete: boolean; canCheckout?: boolean; canManageBilling?: boolean; billingModel?: 'site-features' };
 
 function isDeploymentAccess(value: unknown): value is DeploymentAccess {
   if (!value || typeof value !== 'object') return false;
@@ -64,7 +66,8 @@ function isDeploymentAccess(value: unknown): value is DeploymentAccess {
     && typeof access.canCreate === 'boolean' && typeof access.canDelete === 'boolean'
     && typeof access.paymentRequired === 'boolean'
     && (access.canCheckout === undefined || typeof access.canCheckout === 'boolean')
-    && (access.canManageBilling === undefined || typeof access.canManageBilling === 'boolean');
+    && (access.canManageBilling === undefined || typeof access.canManageBilling === 'boolean')
+    && (access.billingModel === undefined || access.billingModel === 'site-features');
 }
 
 function isDeployment(value: unknown): value is Deployment {
@@ -129,6 +132,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   const [products, setProducts] = useState<ProductDraft[]>([newProduct(1)]);
   const [blocks, setBlocks] = useState<PageBlock[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [billingSiteId, setBillingSiteId] = useState('');
   const [draftBusy, setDraftBusy] = useState(false);
   const [editorRevision, setEditorRevision] = useState(0);
   const [inbox, setInbox] = useState<{ deployment: Deployment; leads: Lead[] } | null>(null);
@@ -168,6 +172,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     setProducts([newProduct(1)]);
     setBlocks([]);
     setEditingId(null);
+    setBillingSiteId('');
     setInbox(null);
     setDraftBusy(false);
     setName('');
@@ -260,6 +265,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     try {
       const result = await api<unknown>(editingId ? `/api/deployments/${editingId}/design` : '/api/deployments', authenticatedSession, {
         method: editingId ? 'PATCH' : 'POST', body: { name, region, template, style: siteStyle, businessName, listTitle, items,
+          ...(currentAccess.billingModel === 'site-features' ? { billingSiteId: editingId ?? billingSiteId } : {}),
           ...(usesProducts ? { products: submittedProducts } : {}),
           ...(template === 'builder' ? { blocks } : {}) },
       });
@@ -288,6 +294,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     setListTitle(design.listTitle);
     setItems(design.items);
     setBlocks(design.blocks);
+    setBillingSiteId(design.billingSiteId ?? '');
     const savedProducts = design.draftProducts ?? design.products?.map(product => ({
       name: product.name, description: product.description, price: (product.priceCents / 100).toFixed(2), paymentLink: product.paymentLink,
     })) ?? [];
@@ -307,6 +314,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         method: action === 'save' ? 'PUT' : action === 'delete' ? 'DELETE' : 'GET',
         ...(action === 'save' ? { body: { name, region, template: 'builder', style: siteStyle, businessName, listTitle, items, blocks,
           ...(editingId ? { draftDeploymentId: editingId } : {}),
+          ...(billingSiteId ? { billingSiteId } : {}),
           draftProducts: products.map(({ name, description, price, paymentLink }) => ({ name, description, price, paymentLink })) } } : {}),
       });
       if (version !== sessionVersion.current) return;
@@ -463,7 +471,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
       <div className="section-heading">
         <div><h2>Deployments</h2><p>Deploy a site to your AWS account.</p></div>
         <button ref={newDeploymentButton} type="button" className="primary" disabled={!!authenticatedSession && !currentAccess?.canCreate}
-          onClick={() => { setCreating(true); setEditingId(null); setMessage(null); }}>
+          onClick={() => { setCreating(true); setEditingId(null); setBillingSiteId(''); setMessage(null); }}>
           <span aria-hidden="true">+</span> New deployment
         </button>
       </div>
@@ -480,7 +488,21 @@ export function App({ authenticatedSession, onSignOut, authError }: {
           deletion to stop further usage charges.
           {!currentAccess.canCheckout && !currentAccess.canManageBilling && ' Ask your organization administrator to arrange payment.'}</p>
       </section>}
-      {currentAccess?.canCheckout && <button type="button" disabled={billingPending} onClick={() => void startBilling(false)}>
+      {currentAccess?.billingModel === 'site-features' && <p className="deployment-notice">
+        Your account, editor and drafts are free. Pay only for hosting and add-ons on each published site.
+      </p>}
+      {currentAccess?.billingModel === 'site-features' && currentAccess.role === 'customer_admin' && authenticatedSession &&
+        <SiteBillingAccounts key={authenticatedSession.actorId} session={authenticatedSession} onResume={id => {
+          const existing = visibleDeployments.find(site => site.id === id);
+          if (existing) {
+            if (existing.canEdit) void editSite(existing);
+            else setMessage({ text: 'This site already exists. Use its deployment record or billing portal.', error: true });
+          } else {
+            setCreating(true); setEditingId(null); setBillingSiteId(id);
+            setMessage({ text: 'Billing site selected. Reconstruct its design or load the matching saved draft before publishing.', error: false });
+          }
+        }} />}
+      {currentAccess?.canCheckout && currentAccess.billingModel !== 'site-features' && <button type="button" disabled={billingPending} onClick={() => void startBilling(false)}>
         {billingPending ? 'Preparing billing...' : 'Subscribe with Stripe'}
       </button>}
       {currentAccess?.canManageBilling && <button type="button" disabled={billingPending} onClick={() => void startBilling(true)}>
@@ -499,6 +521,8 @@ export function App({ authenticatedSession, onSignOut, authError }: {
           {deployment.style && <small className="site-style-label">Style: {deployment.style}</small>}
           {deployment.lastUpdateError && <small role="alert">{deployment.lastUpdateError}</small>}
           {deployment.canEdit && currentAccess?.canCreate && <button type="button" disabled={draftBusy || submitting} onClick={() => void editSite(deployment)}>Edit {deployment.name}</button>}
+          {currentAccess?.billingModel === 'site-features' && currentAccess.role === 'customer_admin' && authenticatedSession &&
+            <SiteBilling key={`${authenticatedSession.actorId}-${deployment.id}`} session={authenticatedSession} siteId={deployment.id} portalOnly />}
           {currentAccess?.canDelete && <button type="button" disabled={draftBusy} onClick={() => void loadInbox(deployment)}>Submissions for {deployment.name}</button>}
           {deployment.url && currentAccess && !currentAccess.paymentRequired &&
             <a href={deployment.url} target="_blank" rel="noreferrer">Open site</a>}
@@ -632,6 +656,13 @@ export function App({ authenticatedSession, onSignOut, authError }: {
           Anyone with the site URL can access it; it is not Tailscale-private.
           AWS charges may apply until the resources are destroyed. Business listings are static lists; storefronts link to seller-owned Stripe checkout.
           Cookist does not store card details or process storefront orders.</p>
+        {currentAccess?.billingModel === 'site-features' && authenticatedSession && <SiteBilling
+          key={`${authenticatedSession.actorId}-${editingId ?? 'new'}`}
+          session={authenticatedSession} siteId={editingId ?? billingSiteId}
+          contact={template === 'builder' && blocks.some(block => block.type === 'contact')}
+          waitlist={template === 'builder' && blocks.some(block => block.type === 'waitlist')}
+          catalog={usesProducts} canPurchase={currentAccess.role === 'customer_admin'}
+          onSiteId={setBillingSiteId} />}
         <div className="form-actions"><button className="primary" type="submit" disabled={submitting || draftBusy || !authenticatedSession}>{submitting ? 'Starting...' : editingId ? 'Publish changes' : 'Deploy site'}</button>
           <button type="button" className="secondary" disabled={submitting} onClick={() => { setCreating(false); setMessage(null); newDeploymentButton.current?.focus(); }}>Cancel</button></div>
         {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}

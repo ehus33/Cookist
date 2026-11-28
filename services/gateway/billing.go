@@ -26,13 +26,16 @@ type stripeBilling struct {
 }
 
 type tenantBilling struct {
-	CustomerID      string `json:"customerId,omitempty"`
-	CheckoutID      string `json:"checkoutId,omitempty"`
-	AttemptID       string `json:"attemptId,omitempty"`
-	PriceID         string `json:"priceId"`
-	ValidUntil      int64  `json:"validUntil"`
-	HasSubscription bool   `json:"hasSubscription"`
-	CheckoutPrice   string `json:"checkoutPrice,omitempty"`
+	CustomerID      string        `json:"customerId,omitempty"`
+	CheckoutID      string        `json:"checkoutId,omitempty"`
+	AttemptID       string        `json:"attemptId,omitempty"`
+	PriceID         string        `json:"priceId"`
+	ValidUntil      int64         `json:"validUntil"`
+	HasSubscription bool          `json:"hasSubscription"`
+	CheckoutPrice   string        `json:"checkoutPrice,omitempty"`
+	SiteID          string        `json:"siteId,omitempty"`
+	FeatureTenant   string        `json:"featureTenant,omitempty"`
+	Features        *siteFeatures `json:"features,omitempty"`
 }
 
 func newStripeBilling(root, origin, price, key, secret, mode string) (*stripeBilling, error) {
@@ -116,6 +119,9 @@ func (b *stripeBilling) lock(tenant string) (func(), error) {
 // Re-fetch current Stripe state instead of applying event snapshots, which may
 // arrive out of order. Only the configured paid recurring price grants access.
 func (b *stripeBilling) refresh(ctx context.Context, tenant string, record *tenantBilling) error {
+	if record.Features != nil {
+		return b.refreshSite(ctx, tenant, record)
+	}
 	params := &stripe.SubscriptionListParams{Customer: stripe.String(record.CustomerID), Status: stripe.String("all")}
 	params.AddExpand("data.latest_invoice")
 	validUntil := int64(0)
@@ -259,6 +265,9 @@ func (w *deploymentWorker) billingRoute(rw http.ResponseWriter, r *http.Request)
 		w.billingError(rw, err)
 		return
 	}
+	if w.siteBillingRoute(rw, r, access) {
+		return
+	}
 	if r.URL.Path != "/api/billing/checkout" && r.URL.Path != "/api/billing/portal" {
 		jsonError(rw, 404, "not_found", "Route not found.")
 		return
@@ -281,6 +290,10 @@ func (w *deploymentWorker) billingRoute(rw http.ResponseWriter, r *http.Request)
 	defer cancel()
 	var redirect string
 	if r.URL.Path == "/api/billing/checkout" {
+		if w.featureProduct != "" {
+			jsonError(rw, 400, "site_checkout_required", "Choose hosting and add-ons for an individual site.")
+			return
+		}
 		redirect, err = w.billing.checkout(ctx, access.TenantID)
 	} else {
 		var record tenantBilling

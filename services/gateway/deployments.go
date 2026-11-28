@@ -35,6 +35,7 @@ type deploymentRequest struct {
 	FormOrigin        string                `json:"-"`
 	DraftProducts     []builderProductDraft `json:"draftProducts,omitempty"`
 	DraftDeploymentID string                `json:"draftDeploymentId,omitempty"`
+	BillingSiteID     string                `json:"billingSiteId,omitempty"`
 }
 
 type builderProductDraft struct {
@@ -73,6 +74,7 @@ type deploymentWorker struct {
 	localAccess                              bool
 	selfServiceBilling                       bool
 	billing                                  *stripeBilling
+	featureProduct                           string
 	publicOrigin                             string
 	formRates                                map[string]submissionRate
 	client                                   *http.Client
@@ -233,6 +235,9 @@ func (w *deploymentWorker) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 }
 
 func validateDeployment(req deploymentRequest) error {
+	if req.BillingSiteID != "" && !idPattern.MatchString(req.BillingSiteID) {
+		return errors.New("Invalid billing site ID.")
+	}
 	if len(req.DraftProducts) != 0 || req.DraftDeploymentID != "" {
 		return errors.New("Draft-only product fields cannot be published.")
 	}
@@ -292,6 +297,10 @@ func (w *deploymentWorker) create(rw http.ResponseWriter, r *http.Request, acces
 		return
 	}
 	request.FormOrigin = w.publicOrigin
+	if err := w.requireSiteFeatures(r.Context(), access, request.BillingSiteID, request); err != nil {
+		w.billingError(rw, err)
+		return
+	}
 	if hasLeadForm(request.Blocks) && !validFormOrigin(request.FormOrigin) {
 		jsonError(rw, 503, "forms_unavailable", "Lead forms require a configured HTTPS public origin.")
 		return
@@ -373,6 +382,9 @@ func (w *deploymentWorker) create(rw http.ResponseWriter, r *http.Request, acces
 	d := deployment{ID: hex.EncodeToString(id[:]), Name: strings.TrimSpace(request.Name),
 		Region: request.Region, Style: request.Style, Status: "running", CreatedAt: time.Now().UTC().Format(time.RFC3339),
 		TenantID: access.TenantID, CreatedBy: access.ActorID}
+	if w.featureProduct != "" && access.Role != "platform_owner" && !w.localAccess {
+		d.ID = request.BillingSiteID
+	}
 	dir := filepath.Join(w.root, d.ID)
 	staging := filepath.Join(w.root, "."+d.ID+".pending")
 	if err = os.Mkdir(staging, 0700); err == nil {

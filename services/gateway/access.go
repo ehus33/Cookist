@@ -44,6 +44,7 @@ type deploymentAccess struct {
 	PaymentRequired  bool   `json:"paymentRequired"`
 	CanCheckout      bool   `json:"canCheckout"`
 	CanManageBilling bool   `json:"canManageBilling"`
+	BillingModel     string `json:"billingModel,omitempty"`
 }
 
 var tenantPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
@@ -166,6 +167,16 @@ func (w *deploymentWorker) accessFor(actor string) (deploymentAccess, error) {
 		subscribed = time.Now().Before(expires)
 	}
 	canManage := member.Role == "customer_admin" || member.Role == "deployer"
+	if w.featureProduct != "" && !w.localAccess {
+		legacy, err := w.billing.read(member.TenantID)
+		if err != nil {
+			return deploymentAccess{}, err
+		}
+		return deploymentAccess{ActorID: actor, TenantID: member.TenantID, Role: member.Role,
+			Limit: tenant.DeploymentLimit, CanList: true, CanCreate: canManage, CanDelete: canManage,
+			CanCheckout: member.Role == "customer_admin", BillingModel: "site-features",
+			CanManageBilling: member.Role == "customer_admin" && legacy.CustomerID != ""}, nil
+	}
 	canCheckout, canManageBilling := false, false
 	if w.billing != nil && !w.localAccess {
 		record, err := w.billing.read(member.TenantID)
