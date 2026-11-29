@@ -13,10 +13,11 @@ describe('LaunchGate', () => {
     vi.setSystemTime(new Date('2027-01-04T07:59:58.500Z'));
     const app = vi.fn(() => <button>Sign in</button>);
     const App = app;
-    render(<LaunchGate><App /></LaunchGate>);
+    render(<LaunchGate beforeLaunch={<button>Create an account</button>}><App /></LaunchGate>);
 
     const timer = screen.getByRole('timer', { name: 'Time until launch' });
     expect(within(timer).getByText('02')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Create an account' })).toBeVisible();
     expect(app).not.toHaveBeenCalled();
 
     act(() => vi.advanceTimersByTime(1499));
@@ -25,6 +26,7 @@ describe('LaunchGate', () => {
 
     act(() => vi.advanceTimersByTime(1));
     expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create an account' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeVisible();
   });
 

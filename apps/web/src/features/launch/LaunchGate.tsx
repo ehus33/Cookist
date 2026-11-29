@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { LandingMascot } from '../auth/LandingMascot';
+import { LaunchArtwork } from './LaunchArtwork';
 import './launch.css';
 
 const launchDateTime = '2027-01-04T00:00:00-08:00';
 const launchAt = Date.parse(launchDateTime);
 
-export function LaunchGate({ children }: { children: ReactNode }) {
+export function LaunchGate({ children, beforeLaunch }: { children: ReactNode; beforeLaunch?: ReactNode }) {
   const [remaining, setRemaining] = useState(() => launchAt - Date.now());
 
   useEffect(() => {
@@ -46,13 +46,8 @@ export function LaunchGate({ children }: { children: ReactNode }) {
           <dd>{String(value).padStart(2, '0')}</dd>
         </div>)}
       </dl>
+      {beforeLaunch}
     </section>
-    <div className="launch-art" aria-hidden="true">
-      <span className="launch-art-index">R/01</span>
-      <span className="launch-art-orbit" />
-      <span className="launch-art-orbit launch-art-orbit--cross" />
-      <LandingMascot />
-      <span className="launch-art-label">Flight test / 2027</span>
-    </div>
+    <LaunchArtwork />
   </main>;
 }

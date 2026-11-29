@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { UserManager, WebStorageStateStore } from 'oidc-client-ts';
 import type { User } from 'oidc-client-ts';
 import { App } from '../../app/App';
 import { api, errorMessage } from '../../shared/api';
 import { isSession } from '../../shared/domain';
 import type { Session } from '../../shared/types';
+import { LegalFooter } from '../legal/LegalFooter';
 import { Signup } from './Signup';
 import { Landing } from './Landing';
 
@@ -26,6 +27,38 @@ function settings(): Settings | null {
     throw new Error('Invalid Cognito configuration. Contact the administrator.');
   }
   return { issuer: VITE_COGNITO_ISSUER, clientId: VITE_COGNITO_CLIENT_ID, domain: VITE_COGNITO_DOMAIN };
+}
+
+function readConfig() {
+  try { return { value: settings(), error: '' }; }
+  catch (error) { return { value: null, error: errorMessage(error) }; }
+}
+
+function isSignupEnabled() {
+  return import.meta.env.VITE_COGNITO_SIGNUP_ENABLED === 'true';
+}
+
+export function PrelaunchSignup() {
+  const [config] = useState(readConfig);
+  const dialog = useRef<HTMLDialogElement>(null);
+  if (!isSignupEnabled()) return null;
+  if (config.error) return <p role="alert">{config.error}</p>;
+  if (!config.value) return null;
+  return <div className="launch-signup">
+    <button className="auth-cta" type="button" aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}>
+      Create an account
+    </button>
+    <dialog ref={dialog} className="launch-signup-dialog" aria-label="Roolinx signup" onKeyDown={event => {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault();
+        event.currentTarget.close();
+      }
+    }}>
+      <button className="launch-signup-close" type="button" onClick={() => dialog.current?.close()}>Close signup</button>
+      <Signup issuer={config.value.issuer} clientId={config.value.clientId} />
+      <LegalFooter />
+    </dialog>
+  </div>;
 }
 
 function makeManager(config: Settings) {
@@ -51,16 +84,13 @@ async function checkedSession(user: User): Promise<Session> {
 }
 
 export function Authentication() {
-  const [config] = useState(() => {
-    try { return { value: settings(), error: '' }; }
-    catch (error) { return { value: null, error: errorMessage(error) }; }
-  });
+  const [config] = useState(readConfig);
   const [manager] = useState(() => config.value ? makeManager(config.value) : null);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(!!manager);
   const [error, setError] = useState(config.error);
   const [signupOpen, setSignupOpen] = useState(false);
-  const signupEnabled = import.meta.env.VITE_COGNITO_SIGNUP_ENABLED === 'true';
+  const signupEnabled = isSignupEnabled();
   const [startup] = useState(() => manager && (location.pathname === '/auth/callback'
     ? (callback ??= manager.signinRedirectCallback().finally(() => {
       history.replaceState(null, '', '/');

@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Authentication } from './Authentication';
+import { Authentication, PrelaunchSignup } from './Authentication';
 
 const mocks = vi.hoisted(() => {
   const events = {
@@ -62,6 +62,40 @@ afterEach(() => {
 });
 
 describe('Cognito authentication', () => {
+  it('does not show prelaunch registration when signup is disabled', () => {
+    render(<PrelaunchSignup />);
+    expect(screen.queryByRole('button', { name: 'Create an account' })).not.toBeInTheDocument();
+  });
+
+  it('lets visitors verify a prelaunch account without starting sign-in', async () => {
+    vi.stubEnv('VITE_COGNITO_SIGNUP_ENABLED', 'true');
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ UserConfirmed: false }))
+      .mockResolvedValueOnce(Response.json({}));
+    vi.stubGlobal('fetch', fetch);
+    render(<PrelaunchSignup />);
+    const dialog = screen.getByLabelText<HTMLDialogElement>('Roolinx signup');
+    dialog.showModal = () => { dialog.open = true; };
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Create an account' }));
+    expect(screen.getByRole('dialog', { name: 'Roolinx signup' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Privacy Policy' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Terms of Service' })).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Birth date'), { target: { value: '2000-01-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'test-fixture' } });
+    fireEvent.change(screen.getByLabelText('Email', { exact: true }), { target: { value: 'test@example.invalid' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Synthetic!123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    fireEvent.change(await screen.findByLabelText('Verification code'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    expect(await screen.findByRole('heading', { name: 'Your account is ready' })).toBeVisible();
+    expect(screen.getByText('You can sign in once Roolinx launches.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /sign in/i })).not.toBeInTheDocument();
+    expect(mocks.getUser).not.toHaveBeenCalled();
+    expect(mocks.signinRedirect).not.toHaveBeenCalled();
+  });
+
   it('gates the app and redirects to sign in or sign up', async () => {
     render(<Authentication />);
     expect(await screen.findByRole('heading', { name: 'From draft to deployed.' })).toBeInTheDocument();

@@ -840,8 +840,11 @@ from the core settings; rebuild the gateway image after changes. Use HTTPS
 or localhost.
 
 Until January 4, 2027 at midnight Pacific Time (08:00 UTC), the web app shows
-only the launch countdown. It reveals the app automatically at launch. This
-uses the browser clock and is not a backend access control.
+the launch countdown and, when Cognito signup is enabled, a button that opens
+the age-gated account registration and email verification form. The sign-in
+entry point and workspace are revealed automatically at launch. This uses the
+browser clock and is not a backend access control. At the bottom of the countdown
+page, the mascot pets a visiting cat; reduced-motion mode shows a still pose.
 CI checks that the web, Android, and iOS launch timestamps agree
 (`node scripts/check-launch-parity.mjs`), runs Android unit tests and a debug
 build, and builds iOS for the simulator without signing.
