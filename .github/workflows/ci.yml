@@ -30,8 +30,58 @@ jobs:
         run: yarn install --frozen-lockfile --non-interactive
       - name: Run tests
         run: yarn test
+      - name: Verify the launch instant matches across platforms
+        run: node scripts/check-launch-parity.mjs
       - name: Build frontend
         run: yarn build
+
+  android:
+    name: Android tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build debug APK and run unit tests
+        shell: bash
+        run: |
+          export JAVA_HOME="${JAVA_HOME_17_X64:?Java 17 is required}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          sdkmanager "platforms;android-35"
+
+          gradle_url=https://services.gradle.org/distributions/gradle-8.13-bin.zip
+          curl --retry 3 -fsSLo "$RUNNER_TEMP/gradle.zip" "$gradle_url"
+          checksum="$(curl --retry 3 -fsSL "$gradle_url.sha256")"
+          printf '%s  %s\n' "$checksum" "$RUNNER_TEMP/gradle.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/gradle-8.13/bin/gradle" --no-daemon --console=plain assembleDebug testDebugUnitTest
+
+  ios:
+    name: iOS simulator build
+    runs-on: macos-15
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/ios
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate the Xcode project
+        run: |
+          if ! command -v xcodegen >/dev/null; then
+            brew install xcodegen
+          fi
+          xcodegen generate
+      - name: Build for the iOS simulator
+        run: |
+          xcodebuild -project Cookist.xcodeproj -scheme Cookist \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build
 
   gateway:
     name: Gateway tests and build
