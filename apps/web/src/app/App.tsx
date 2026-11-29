@@ -445,7 +445,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         : !currentAccess ? <p role="status">Checking deployment access...</p>
         : !launchSite ? <p role="alert">This deployment is unavailable or your account does not have access to its launch analytics.</p>
         : <div className="launch-report-content" key={`${authenticatedSession.actorId}:${launchSite.id}`}>
-          <LaunchAnalytics deploymentId={launchSite.id} session={authenticatedSession} />
+          <LaunchAnalytics deploymentId={launchSite.id} session={authenticatedSession} siteUrl={launchSite.status === 'ready' ? launchSite.url : undefined} />
           <LaunchSubmissions deploymentId={launchSite.id} session={authenticatedSession} />
         </div>}
     </section> : <section className="deployments">

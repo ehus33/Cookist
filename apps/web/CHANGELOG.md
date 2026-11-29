@@ -1,5 +1,11 @@
 # @cookist/web
 
+## 1.10.0
+
+### Minor Changes
+
+- Add a private Launch Analytics dashboard for published waitlist sites. See 30 days of page views, successful waitlist signups, and conversion in a visual scoreboard, compare UTM campaigns, and export waitlist signups as a CSV. When no events have been recorded, build and copy a campaign-tagged link for your published site.
+
 ## 1.9.1
 
 ### Patch Changes

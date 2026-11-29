@@ -257,9 +257,10 @@ the separate account draft is retained.
 For **Launch analytics**, publish or republish a builder page with a waitlist,
 then select **Launch analytics** for that site in Deployments. The private page
 at `/deployments/:id/launch` also includes the submissions inbox and CSV export.
-The report shows the last 30 UTC days of
-page loads and successful waitlist submissions, including a breakdown by
+The report shows the last 30 UTC days of page loads and successful waitlist
+submissions in separate daily charts, including a breakdown by
 `utm_source` and `utm_campaign` (for example, `?utm_source=newsletter&utm_campaign=launch`).
+If no events have been recorded, use the campaign-link builder for a ready site.
 Tags are lowercased and must be 1–40 ASCII letters, digits, hyphens, or underscores,
 starting with a letter or digit. Do not put personal information in campaign tags.
 The view endpoint accepts up to 120 events per site per minute from the published
