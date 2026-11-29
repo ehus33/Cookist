@@ -45,6 +45,7 @@ function PrivacyPolicy() {
     <h3>Information the service handles</h3>
     <p>Amazon Cognito handles account registration and sign-in, including email verification. If the signup age check is enabled, Cognito uses the birth date you provide to check signup eligibility. The web app keeps sign-in tokens in browser session storage.</p>
     <p>Roolinx processes project content, deployment settings, and deployment records to build and maintain your sites. If you enable contact or waitlist forms, Roolinx stores submissions for the site operator, who can view and delete them. Published content is visible to anyone who can access the published site.</p>
+    <p>Published waitlist pages report daily page-load and signup totals, grouped by short campaign tags in links. Launch analytics does not use cookies, visitor identifiers, session replay, or full URLs. Campaign tags may also be saved with waitlist submissions so the site operator can export them.</p>
     <p>Stripe handles subscription checkout and payment details. Roolinx receives billing identifiers, subscription status, and payment events to manage access. Roolinx does not receive card details from Stripe Checkout.</p>
     <h3>Sharing and external services</h3>
     <p>Roolinx uses AWS for authentication and hosting and Stripe for subscription payments. If you include an externally hosted image, visitors' browsers request it directly from the image host. Links to external services are subject to those services' privacy practices.</p>

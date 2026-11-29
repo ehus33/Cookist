@@ -1,14 +1,31 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LaunchGate } from './LaunchGate';
+
+beforeEach(() => {
+  const entries = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => entries.get(key) ?? null,
+    setItem: (key: string, value: string) => entries.set(key, value),
+    removeItem: (key: string) => entries.delete(key),
+  });
+});
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState(null, '', '/');
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.useRealTimers();
 });
 
 describe('LaunchGate', () => {
-  it('updates the countdown and reveals the app without a reload at midnight Pacific', () => {
+  it.each([
+    { dev: false, flag: undefined },
+    { dev: true, flag: 'true' },
+  ])('reveals the app at midnight Pacific with DEV=$dev and flag=$flag', ({ dev, flag }) => {
+    vi.stubEnv('DEV', dev);
+    vi.stubEnv('VITE_LAUNCH_GATE_ENABLED', flag);
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2027-01-04T07:59:58.500Z'));
     const app = vi.fn(() => <button>Sign in</button>);
@@ -30,11 +47,67 @@ describe('LaunchGate', () => {
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeVisible();
   });
 
+  it.each([
+    { dev: true, flag: undefined },
+    { dev: false, flag: 'false' },
+  ])('skips the countdown and pre-launch signup with DEV=$dev and flag=$flag', ({ dev, flag }) => {
+    vi.stubEnv('DEV', dev);
+    vi.stubEnv('VITE_LAUNCH_GATE_ENABLED', flag);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2027-01-04T07:59:58.500Z'));
+    render(<LaunchGate beforeLaunch={<button>Create an account</button>}><button>Sign in</button></LaunchGate>);
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create an account' })).not.toBeInTheDocument();
+  });
+
   it('shows the app immediately on visits after launch', () => {
+    vi.stubEnv('VITE_LAUNCH_GATE_ENABLED', 'true');
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2027-01-05T00:00:00Z'));
     render(<LaunchGate><button>Sign in</button></LaunchGate>);
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeVisible();
     expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+  });
+
+  it('applies and remembers a development override until reset', () => {
+    vi.stubEnv('DEV', true);
+    vi.stubEnv('VITE_LAUNCH_GATE_ENABLED', undefined);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2027-01-03T08:00:00Z'));
+    const app = <LaunchGate><button>Sign in</button></LaunchGate>;
+    const visit = (path: string) => {
+      cleanup();
+      window.history.replaceState(null, '', path);
+      render(app);
+    };
+
+    visit('/feature-flags');
+    expect(screen.getByRole('link', { name: 'Back to app' })).toHaveAttribute('href', '/');
+    expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Launch countdown' }), { target: { value: 'on' } });
+    visit('/');
+    expect(screen.getByRole('timer')).toBeVisible();
+    expect(screen.queryByText(/feature flags/i)).not.toBeInTheDocument();
+
+    visit('/feature-flags');
+    const setting = screen.getByRole('combobox', { name: 'Launch countdown' });
+    expect(setting).toHaveValue('on');
+    fireEvent.change(setting, { target: { value: 'default' } });
+    visit('/');
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+  });
+
+  it('ignores browser overrides and hides the portal in a production build', () => {
+    vi.stubEnv('DEV', false);
+    vi.stubEnv('VITE_LAUNCH_GATE_ENABLED', undefined);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2027-01-03T08:00:00Z'));
+    window.history.replaceState(null, '', '/feature-flags');
+    window.localStorage.setItem('roolinx.dev.launch-gate', 'off');
+    render(<LaunchGate><button>Sign in</button></LaunchGate>);
+    expect(screen.getByRole('timer')).toBeVisible();
+    expect(screen.queryByText('Development feature flags')).not.toBeInTheDocument();
   });
 });

@@ -242,7 +242,8 @@ stock or mark orders paid. Existing blank/business deployments are not converted
 
 Lead forms require `COOKIST_PUBLIC_ORIGIN` to be the reachable HTTPS portal origin
 (for example, `https://trymachi.com`, with no trailing slash or path). The reverse
-proxy must forward `POST /forms/{deploymentId}/{formId}` to the gateway. This route
+proxy must forward `POST /forms/{deploymentId}/{formId}` and
+`POST /forms/{deploymentId}/analytics/view` to the gateway. The form route
 is public only for a published form on a ready site, requires that site's exact
 browser Origin, accepts at most 8 KiB, and validates bounded fields and consent.
 A honeypot rejects obvious bot submissions; each form accepts at most 30 valid
@@ -250,14 +251,29 @@ submissions per minute and each site stores at most 1,000 entries until managers
 delete them. Rate counters are in memory; the inbox capacity persists across
 restarts. These are basic spam controls, not a CAPTCHA or a substitute for an
 edge rate limiter. Display an appropriate privacy policy and delete records when
-no longer needed. Site cleanup also removes its saved design and submissions;
+no longer needed. Site cleanup also removes its saved design, submissions, and launch analytics;
 the separate account draft is retained.
+
+For **Launch analytics**, publish or republish a builder page with a waitlist,
+then select **Launch analytics** for that site in Deployments. The private page
+at `/deployments/:id/launch` also includes the submissions inbox and CSV export.
+The report shows the last 30 UTC days of
+page loads and successful waitlist submissions, including a breakdown by
+`utm_source` and `utm_campaign` (for example, `?utm_source=newsletter&utm_campaign=launch`).
+Tags are lowercased and must be 1–40 ASCII letters, digits, hyphens, or underscores,
+starting with a letter or digit. Do not put personal information in campaign tags.
+The view endpoint accepts up to 120 events per site per minute from the published
+origin; extra campaign combinations are grouped after 50 daily buckets.
+Conversion is signups divided by recorded views, not a per-visitor measure.
+No historical views are backfilled. The CSV exports the waitlist entries currently
+loaded in the private inbox, including any saved campaign tags, but not contact messages.
 
 Drafts use `GET`, `PUT`, and `DELETE /api/builder-draft`. Designs use
 `GET` and `PATCH /api/deployments/{id}/design`. Inbox access uses
 `GET /api/deployments/{id}/submissions` and
 `DELETE /api/deployments/{id}/submissions/{submissionId}`. All these API routes
-require authentication and enforce account/organization permissions.
+require authentication and enforce account/organization permissions, as does
+`GET /api/deployments/{id}/submissions/analytics`.
 
 Choose **Visual builder** to open Cookist's Page studio. The left-hand Add elements
 sidebar has square icon tiles with visible labels; it stays within reach while
@@ -845,6 +861,20 @@ the age-gated account registration and email verification form. The sign-in
 entry point and workspace are revealed automatically at launch. This uses the
 browser clock and is not a backend access control. At the bottom of the countdown
 page, the mascot pets a visiting cat; reduced-motion mode shows a still pose.
+The Vite dev server (`npm run dev`) skips the countdown by default. Go directly
+to `/feature-flags` on the dev preview to turn **Launch countdown** on or off
+without restarting Vite. Overrides are saved for the current browser and
+preview address. Choose **Use default** to clear the override and use
+`VITE_LAUNCH_GATE_ENABLED` (off when unset in development). The portal is not
+available in production builds. Run the local gateway and core as described
+in [Run on Windows](#run-on-windows) to use the workspace APIs.
+
+Web builds keep the gate on by default, including builds served by the local
+gateway. To skip it in a build, set `VITE_LAUNCH_GATE_ENABLED=false` before
+building (or in `.env` before running `.\scripts\start.ps1` or rebuilding with
+`docker compose up -d --build gateway`). The flag does not change authentication
+or the iOS and Android countdowns.
+
 CI checks that the web, Android, and iOS launch timestamps agree
 (`node scripts/check-launch-parity.mjs`), runs Android unit tests and a debug
 build, and builds iOS for the simulator without signing.

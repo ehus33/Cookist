@@ -106,6 +106,14 @@ describe('Cognito authentication', () => {
     expect(screen.queryByText('Workspace')).not.toBeInTheDocument();
   });
 
+  it('carries the private launch page path through sign-in', async () => {
+    const path = `/deployments/${'a'.repeat(32)}/launch`;
+    window.history.replaceState(null, '', path);
+    render(<Authentication />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in or sign up' }));
+    expect(mocks.signinRedirect).toHaveBeenCalledWith({ state: path });
+  });
+
   it('opens the app only after the backend validates the access token', async () => {
     vi.stubEnv('VITE_COGNITO_SIGNUP_ENABLED', 'true');
     mocks.getUser.mockResolvedValue({ expired: false, access_token: 'access-token' });
@@ -213,12 +221,13 @@ describe('Cognito authentication', () => {
     expect(screen.queryByText('Workspace')).not.toBeInTheDocument();
   });
 
-  it('handles the OAuth callback once under React strict mode', async () => {
+  it('handles the OAuth callback once under React strict mode and restores the private launch page', async () => {
+    const path = `/deployments/${'a'.repeat(32)}/launch`;
     window.history.replaceState(null, '', '/auth/callback?code=example&state=example');
-    mocks.signinRedirectCallback.mockResolvedValue({ expired: false, access_token: 'access-token' });
+    mocks.signinRedirectCallback.mockResolvedValue({ expired: false, access_token: 'access-token', state: path });
     render(<StrictMode><Authentication /></StrictMode>);
     expect(await screen.findByText('Signed in: user-1')).toBeInTheDocument();
     expect(mocks.signinRedirectCallback).toHaveBeenCalledOnce();
-    expect(window.location.pathname).toBe('/');
+    expect(window.location.pathname).toBe(path);
   });
 });

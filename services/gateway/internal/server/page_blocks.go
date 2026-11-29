@@ -124,6 +124,8 @@ func renderPageBlocksWithForms(blocks []pageBlock, catalog, formBase string) str
 				html.EscapeString(formBase), html.EscapeString(block.ID), text)
 			if block.Type == "contact" {
 				content.WriteString(`<label>Message<textarea name="message" maxlength="2000" rows="4" required></textarea></label>`)
+			} else if formBase != "" {
+				content.WriteString(`<input type="hidden" name="launch_campaign">`)
 			}
 			content.WriteString(`<label class="lead-honeypot" aria-hidden="true">Leave empty<input name="website" tabindex="-1" autocomplete="off"></label><label class="lead-consent"><input type="checkbox" name="consent" value="yes" required>I agree this business may contact me about my request.</label><button class="page-button" type="submit">` + map[bool]string{true: "Join waitlist", false: "Send message"}[block.Type == "waitlist"] + `</button></form>`)
 		}

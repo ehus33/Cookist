@@ -113,7 +113,38 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .builder-section-presets button { font-size: .75rem; text-align: left; }
 .builder-draft-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .builder-inbox { display: grid; gap: 12px; }
-.builder-inbox li { overflow-wrap: anywhere; }
+.launch-report-page h2 { overflow-wrap: anywhere; }
+.launch-report-content { display: grid; gap: 24px; }
+.workspace .launch-report-content .launch-analytics { margin: 0; padding: 0; }
+.launch-report-content .builder-inbox { border-top: 1px solid #dfe1da; padding-top: 24px; }
+.launch-report-content h3, .launch-report-content .builder-inbox > p { margin: 0; }
+.launch-report-content .builder-inbox > button { justify-self: start; }
+.builder-inbox-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.builder-inbox-list li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px;
+  padding: 12px; border: 1px solid #dfe1da; border-radius: 8px; overflow-wrap: anywhere;
+}
+.builder-inbox-details { display: grid; gap: 4px; }
+.builder-inbox-details p { margin: 0; }
+.builder-inbox-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.builder-inbox-name span { padding: 2px 6px; border-radius: 4px; background: #ebede7; font-size: .75rem; }
+.builder-inbox-message { white-space: pre-wrap; }
+.builder-inbox-details small { color: #64675c; }
+.workspace button.builder-inbox-delete {
+  justify-self: start; min-height: 36px; padding: 4px 10px; border: 1px solid #dfe1da;
+  background: white; color: #963018; font-size: .875rem;
+}
+.workspace button.builder-inbox-delete:not(:disabled):hover { background: #fff3ef; }
+@media (max-width: 480px) {
+  .builder-inbox-list li { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}
+.launch-analytics { min-width: 0; }
+.launch-analytics details { margin-top: 12px; }
+.launch-analytics summary { cursor: pointer; }
+.launch-analytics table { width: 100%; margin-top: 8px; border-collapse: collapse; }
+.launch-analytics th, .launch-analytics td { padding: .35rem; text-align: left; overflow-wrap: anywhere; }
+.launch-analytics td { text-align: right; font-variant-numeric: tabular-nums; }
+.launch-analytics th:not(:first-child) { text-align: right; }
 .workspace .builder-palette-tile {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
   aspect-ratio: 1; min-width: 0; padding: 6px; border: 1px solid #65717b; border-radius: 6px;

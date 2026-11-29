@@ -4,6 +4,7 @@ import type { User } from 'oidc-client-ts';
 import { App } from '../../app/App';
 import { api, errorMessage } from '../../shared/api';
 import { isSession } from '../../shared/domain';
+import { deploymentLaunchPath, launchDeploymentId } from '../../shared/launchRoute';
 import type { Session } from '../../shared/types';
 import { LegalFooter } from '../legal/LegalFooter';
 import { Signup } from './Signup';
@@ -92,8 +93,13 @@ export function Authentication() {
   const [signupOpen, setSignupOpen] = useState(false);
   const signupEnabled = isSignupEnabled();
   const [startup] = useState(() => manager && (location.pathname === '/auth/callback'
-    ? (callback ??= manager.signinRedirectCallback().finally(() => {
+    ? (callback ??= manager.signinRedirectCallback().then(user => {
+      const id = launchDeploymentId(user.state);
+      history.replaceState(null, '', id ? deploymentLaunchPath(id) : '/');
+      return user;
+    }, cause => {
       history.replaceState(null, '', '/');
+      throw cause;
     }))
     : manager.getUser()));
 
@@ -153,7 +159,9 @@ export function Authentication() {
   function signIn() {
     setSignupOpen(false);
     setError('');
-    void manager?.signinRedirect().catch(cause => setError(errorMessage(cause)));
+    const id = launchDeploymentId(location.pathname);
+    const request = id ? manager?.signinRedirect({ state: deploymentLaunchPath(id) }) : manager?.signinRedirect();
+    void request?.catch(cause => setError(errorMessage(cause)));
   }
 
   if (config.error) return <main className="auth-page"><h1>Roolinx unavailable</h1><p role="alert">{config.error}</p></main>;
