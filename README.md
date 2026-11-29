@@ -269,6 +269,26 @@ Conversion is signups divided by recorded views, not a per-visitor measure.
 No historical views are backfilled. The CSV exports the waitlist entries currently
 loaded in the private inbox, including any saved campaign tags, but not contact messages.
 
+**Waitlist email pilot:** Keep all waitlist email settings blank to disable sending.
+To enable it, configure the gateway with `COOKIST_RESEND_API_KEY` (a send-only key),
+`COOKIST_WAITLIST_FROM` (a bare sender address on a verified Resend domain),
+`COOKIST_WAITLIST_TEST_TO` (an approved test inbox), `COOKIST_WAITLIST_POSTAL_ADDRESS`
+(a mailing address authorized for the site emails), `COOKIST_WAITLIST_TOKEN_KEY`
+(32 random bytes, encoded as 64 lowercase hex characters; keep it private and stable),
+and `COOKIST_WAITLIST_SITE_IDS` (comma-separated approved deployment IDs).
+The pilot uses one sender, postal address and test inbox across enabled sites; only
+enable it for sites authorized to use them. The HTTPS portal must also forward
+GET and POST `/forms/{deploymentId}/email/{token}/{confirm|unsubscribe}` to the
+gateway; avoid including these bearer-link paths in request logs.
+
+Republish waitlist pages to show the optional launch email checkbox. Joining
+the waitlist still works without it. An opt-in sends a branded confirmation email;
+only confirmed, still-present, subscribed waitlist addresses are eligible for
+the one-time announcement. The launch page sends tests only to the configured
+inbox and requires review before sending to subscribers. The pilot allows up to
+100 recipients per announcement and blocks resends after any attempt; check
+Resend if the outcome is unconfirmed. Provider acceptance does not guarantee delivery.
+
 Drafts use `GET`, `PUT`, and `DELETE /api/builder-draft`. Designs use
 `GET` and `PATCH /api/deployments/{id}/design`. Inbox access uses
 `GET /api/deployments/{id}/submissions` and
@@ -857,11 +877,35 @@ from the core settings; rebuild the gateway image after changes. Use HTTPS
 or localhost.
 
 Until January 4, 2027 at midnight Pacific Time (08:00 UTC), the web app shows
-the launch countdown and, when Cognito signup is enabled, a button that opens
-the age-gated account registration and email verification form. The sign-in
+the launch countdown and a **Join the waitlist** dialog. The form collects an
+email address and explicit age and launch-email consent without creating an account.
+After the gateway confirms signup, visitors may optionally create an account
+through the existing age-gated Cognito form if Cognito signup is enabled. The sign-in
 entry point and workspace are revealed automatically at launch. This uses the
 browser clock and is not a backend access control. At the bottom of the countdown
 page, the mascot pets a visiting cat; reduced-motion mode shows a still pose.
+
+Enable the countdown waitlist by setting `COOKIST_LAUNCH_WAITLIST_ROOT` to a
+private, persistent absolute path (for Compose, `/app/deployments/.launch-waitlist`)
+and `COOKIST_PUBLIC_ORIGIN` to the exact HTTPS portal origin. Forward
+`POST /api/launch-waitlist` to the gateway. Run a single gateway writer for
+that directory and restrict filesystem access to operators. Each address is
+stored once, with consent and the signup time. This list is separate from builder
+waitlists and Cognito. To send a one-time signup receipt for each new address,
+set `COOKIST_LAUNCH_WAITLIST_RESEND_API_KEY` (a send-only key) and
+`COOKIST_LAUNCH_WAITLIST_FROM` (a verified Resend sender). Confirmation sending
+requires an HTTPS portal origin. A failed send does not undo the signup or
+automatically retry. This does not schedule a launch announcement. Operators can use
+the private records for a launch notice, honor removal requests sent to
+`hello@trymachi.com`, and delete the records when no longer needed.
+
+For an HTTP preview, restart the gateway with `HOST=127.0.0.1`, a separate
+private `COOKIST_LAUNCH_WAITLIST_ROOT`, and both `COOKIST_PUBLIC_ORIGIN` and
+`ALLOWED_ORIGINS` set to the exact loopback browser URL, including its port
+(for example `http://127.0.0.1:46120`). The first setting allows waitlist
+submissions; the second allows browser asset requests. Keep managed deployments disabled:
+published builder forms still require an HTTPS public origin.
+
 The Vite dev server (`npm run dev`) skips the countdown by default. Go directly
 to `/feature-flags` on the dev preview to turn **Launch countdown** on or off
 without restarting Vite. Overrides are saved for the current browser and

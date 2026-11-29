@@ -412,6 +412,7 @@ func (w *deploymentWorker) builderDeploymentDesign(rw http.ResponseWriter, r *ht
 		return
 	}
 	req.FormOrigin = w.publicOrigin
+	req.WaitlistEmail = w.waitlistEmail.enabledFor(id)
 	variables, err := terraformVariables(req, w.account, id)
 	if err != nil {
 		jsonError(rw, 400, "invalid_request", err.Error())

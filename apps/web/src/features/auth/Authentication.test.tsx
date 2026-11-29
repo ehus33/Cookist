@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Authentication, PrelaunchSignup } from './Authentication';
+import { PrelaunchWaitlist } from '../launch/PrelaunchWaitlist';
 
 const mocks = vi.hoisted(() => {
   const events = {
@@ -63,17 +64,39 @@ afterEach(() => {
 
 describe('Cognito authentication', () => {
   it('does not show prelaunch registration when signup is disabled', () => {
-    render(<PrelaunchSignup />);
+    render(<PrelaunchWaitlist><PrelaunchSignup /></PrelaunchWaitlist>);
     expect(screen.queryByRole('button', { name: 'Create an account' })).not.toBeInTheDocument();
+  });
+
+  it('explains unavailable account creation when the countdown shows the optional signup action', () => {
+    render(<PrelaunchSignup showUnavailable />);
+    expect(screen.getByRole('button', { name: 'Create an account' })).toBeDisabled();
+    expect(screen.getByText(/Account creation isn’t enabled/)).toBeVisible();
   });
 
   it('lets visitors verify a prelaunch account without starting sign-in', async () => {
     vi.stubEnv('VITE_COGNITO_SIGNUP_ENABLED', 'true');
+    mocks.api.mockRejectedValueOnce(new Error('Could not save your signup.')).mockResolvedValueOnce({ joined: true, confirmationEmailEnabled: true });
     const fetch = vi.fn()
       .mockResolvedValueOnce(Response.json({ UserConfirmed: false }))
       .mockResolvedValueOnce(Response.json({}));
     vi.stubGlobal('fetch', fetch);
-    render(<PrelaunchSignup />);
+    render(<PrelaunchWaitlist><PrelaunchSignup /></PrelaunchWaitlist>);
+    const waitlist = screen.getByLabelText<HTMLDialogElement>('Join the Roolinx waitlist');
+    waitlist.showModal = () => { waitlist.open = true; };
+    waitlist.close = () => { waitlist.open = false; };
+    expect(screen.queryByRole('button', { name: 'Create an account' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Join the waitlist' }));
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'test@example.invalid' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /agree to receive a Roolinx launch email/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Join waitlist' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save your signup.');
+    expect(screen.queryByRole('button', { name: 'Create an account' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Join waitlist' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('You’re on the waitlist.');
+    expect(screen.getByText(/check your inbox for a confirmation/)).toBeVisible();
+    expect(mocks.api).toHaveBeenLastCalledWith('/api/launch-waitlist', null, { method: 'POST', body: { email: 'test@example.invalid', consent: true } });
+    expect(fetch).not.toHaveBeenCalled();
     const dialog = screen.getByLabelText<HTMLDialogElement>('Roolinx signup');
     dialog.showModal = () => { dialog.open = true; };
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

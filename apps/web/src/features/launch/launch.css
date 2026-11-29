@@ -35,6 +35,14 @@
 .launch-countdown div { display: flex; flex-direction: column-reverse; gap: 8px; }
 .launch-countdown dd { margin: 0; font-size: clamp(1.75rem, 6vw, 4.5rem); font-variant-numeric: tabular-nums; line-height: 1; }
 .launch-signup { margin-top: clamp(24px, 4vw, 48px); }
+.launch-waitlist { margin-top: clamp(24px, 4vw, 48px); }
+.launch-waitlist .launch-signup { margin-top: 12px; }
+.launch-waitlist-form { display: grid; gap: 14px; }
+.launch-waitlist-form label { display: grid; gap: 6px; }
+.launch-waitlist-form input[type="email"] { padding: 10px 12px; border: 1px solid #aa8f80; border-radius: 6px; font: inherit; }
+.launch-waitlist-form .launch-waitlist-consent { grid-template-columns: auto 1fr; align-items: start; gap: 8px; }
+.launch-waitlist-form p { margin: 0; }
+.launch-waitlist-form button { justify-self: start; }
 .launch-signup-dialog {
   width: min(500px, calc(100% - 32px)); max-height: calc(100dvh - 32px);
   padding: clamp(18px, 4vw, 32px); overflow: auto; overscroll-behavior: contain;
