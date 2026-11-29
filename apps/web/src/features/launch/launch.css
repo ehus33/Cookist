@@ -1,28 +1,68 @@
 .launch-page {
-  display: grid;
-  grid-template-rows: auto 1fr;
-  min-height: 100svh;
-  padding: clamp(18px, 5vw, 72px);
-  color: #242135;
-  background: radial-gradient(ellipse at 86% 27%, #e0d1fc 0%, transparent 52%), #f9f8f4;
+  --launch-edge: clamp(18px, 3.4vw, 64px);
+  --launch-red: #b62032;
+  position: relative; isolation: isolate; overflow: clip;
+  min-height: 100svh; padding: 0 var(--launch-edge) var(--launch-edge);
+  color: #141315; background: #e9e7e5;
 }
-.launch-brand { display: flex; align-items: center; gap: 10px; }
-.launch-brand strong { font-size: 1.45rem; letter-spacing: -.05em; }
-.launch-brand span { border-left: 1px solid #a69ab8; padding-left: 10px; color: #55486c; font-size: .75rem; }
-.launch-content { align-self: center; padding-block: 36px; }
-.launch-label, .launch-countdown dt {
-  color: #534174; font-size: .72rem; font-weight: 700;
-  letter-spacing: .12em; text-transform: uppercase;
+.launch-page::before {
+  content: ''; position: absolute; z-index: -1; pointer-events: none;
+  inset: -35vw -38vw auto 17%; height: max(86svh, 85vw);
+  background: repeating-radial-gradient(ellipse at 92% 10%, transparent 0 42px, #2c252213 60px 66px, transparent 90px 118px);
+  transform: rotate(-17deg); filter: blur(7px);
 }
+.launch-brand {
+  display: flex; align-items: baseline; gap: 12px; padding-block: 28px;
+}
+.launch-brand img { align-self: center; width: 32px; height: 32px; }
+.launch-brand strong { color: var(--launch-red); font-size: 1.4rem; letter-spacing: -.045em; }
+.launch-brand span, .launch-label, .launch-countdown dt, .launch-art-index, .launch-art-label {
+  font-size: .72rem; font-weight: 650; letter-spacing: .12em; text-transform: uppercase;
+}
+.launch-brand span, .launch-countdown dt { color: #4a4141; }
+.launch-content { padding-block: clamp(36px, 7vw, 112px) clamp(36px, 6vw, 86px); }
+.launch-label { margin: 0 0 16px; color: var(--launch-red); }
 .launch-content h1 {
-  margin: 0; font-size: clamp(3.35rem, 11vw, 10rem);
-  font-weight: 750; line-height: .96; letter-spacing: -.075em;
+  max-width: 13ch; margin: 0;
+  font-size: clamp(3.35rem, 11vw, 11rem); font-weight: 500; line-height: .87; letter-spacing: -.08em;
 }
-.launch-date { margin-block: 22px 0; color: #55486c; line-height: 1.5; }
+.launch-date { max-width: 35ch; margin-block: clamp(22px, 5vw, 54px) 0; font-size: clamp(1rem, 2vw, 1.45rem); line-height: 1.4; }
 .launch-countdown {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: clamp(8px, 3vw, 32px); width: min(100%, 620px);
-  margin: clamp(32px, 6vw, 72px) 0 0; padding-top: 16px; border-top: 1px solid #b1a3c4;
+  gap: clamp(8px, 3vw, 32px); width: min(100%, 750px);
+  margin: clamp(24px, 4vw, 54px) 0 0; padding-top: 16px; border-top: 1px solid #14131564;
 }
-.launch-countdown div { display: flex; flex-direction: column-reverse; gap: 6px; }
+.launch-countdown div { display: flex; flex-direction: column-reverse; gap: 8px; }
 .launch-countdown dd { margin: 0; font-size: clamp(1.75rem, 6vw, 4.5rem); font-variant-numeric: tabular-nums; line-height: 1; }
+.launch-art {
+  position: relative; isolation: isolate; display: grid; place-items: center; overflow: clip;
+  min-height: clamp(16rem, 54vw, 46rem);
+  color: #fff5eb; background: radial-gradient(ellipse at 48% 45%, #eb4350, #b80f28 72%, #960d21);
+}
+.launch-art .landing-mascot { width: min(72%, 570px); }
+.launch-art-index, .launch-art-label { position: absolute; z-index: 1; }
+.launch-art-index { inset: 20px auto auto 20px; }
+.launch-art-label { inset: auto 20px 20px auto; }
+.launch-art-orbit {
+  position: absolute; z-index: -1; width: 86%; height: 48%;
+  border: clamp(1px, .19vw, 3px) solid #ffd0c79e; border-radius: 50%;
+  transform: rotate(-16deg);
+}
+.launch-art-orbit--cross { width: 70%; transform: rotate(20deg); }
+@supports (animation-timeline: view()) and (animation-range: entry 0% cover 70%) {
+  @media (prefers-reduced-motion: no-preference) {
+    .launch-art { view-timeline-name: --launch-art; }
+    .launch-art .landing-mascot {
+      animation: launch-flight auto linear both;
+      animation-timeline: --launch-art;
+      animation-range: entry 0% cover 70%;
+    }
+    @keyframes launch-flight {
+      from { transform: translate(-13%, 15%) rotate(-24deg) scale(.8); }
+      to { transform: translate(10%, -5%) rotate(16deg); }
+    }
+  }
+}
+@media (max-width: 360px) {
+  .launch-countdown dt { font-size: .65rem; letter-spacing: .07em; }
+}
