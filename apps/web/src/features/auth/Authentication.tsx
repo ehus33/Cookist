@@ -5,6 +5,7 @@ import { App } from '../../app/App';
 import { api, errorMessage } from '../../shared/api';
 import { isSession } from '../../shared/domain';
 import type { Session } from '../../shared/types';
+import { Signup } from './Signup';
 
 type Settings = { issuer: string; clientId: string; domain: string };
 let callback: Promise<User> | undefined;
@@ -57,6 +58,8 @@ export function Authentication() {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(!!manager);
   const [error, setError] = useState(config.error);
+  const [signupOpen, setSignupOpen] = useState(false);
+  const signupEnabled = import.meta.env.VITE_COGNITO_SIGNUP_ENABLED === 'true';
   const [startup] = useState(() => manager && (location.pathname === '/auth/callback'
     ? (callback ??= manager.signinRedirectCallback().finally(() => {
       history.replaceState(null, '', '/');
@@ -116,9 +119,18 @@ export function Authentication() {
     } catch (cause) { setError(`Could not sign out: ${errorMessage(cause)}`); }
   }
 
+  function signIn() {
+    setSignupOpen(false);
+    setError('');
+    void manager?.signinRedirect().catch(cause => setError(errorMessage(cause)));
+  }
+
   if (config.error) return <main className="auth-page"><h1>Roolinx unavailable</h1><p role="alert">{config.error}</p></main>;
   if (!manager) return <App />;
   if (loading) return <main className="auth-page"><p role="status">Checking your account...</p></main>;
+  if (!session && signupEnabled && signupOpen && config.value) {
+    return <Signup issuer={config.value.issuer} clientId={config.value.clientId} onSignIn={signIn} onBack={() => setSignupOpen(false)} />;
+  }
   if (!session) return <main className="auth-landing">
     <header className="auth-wordmark">
       <img src="/roolinx-mascot.svg" width={44} height={44} alt="Roolinx catgirl mascot" />
@@ -130,9 +142,12 @@ export function Authentication() {
         <h1>From draft <em>to deployed.</em></h1>
         <p className="auth-lede">Configure, launch, and manage deployments in your AWS account from one workspace.</p>
         {error && <p className="auth-signin-error" role="alert">{error}</p>}
-        <button className="auth-cta" type="button" onClick={() => void manager.signinRedirect().catch(cause => setError(errorMessage(cause)))}>
-          Sign in or sign up <span aria-hidden="true">&rarr;</span>
-        </button>
+        <div className="form-actions auth-actions">
+          <button className="auth-cta" type="button" onClick={signIn}>
+            {signupEnabled ? 'Sign in' : 'Sign in or sign up'} <span aria-hidden="true">&rarr;</span>
+          </button>
+          {signupEnabled && <button className="auth-cta" type="button" onClick={() => setSignupOpen(true)}>Create an account</button>}
+        </div>
       </div>
       <div className="auth-flight" aria-hidden="true">
         <span className="auth-flight-label">DEPLOYMENT PATH</span>

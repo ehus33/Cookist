@@ -1,5 +1,7 @@
 export async function handler(event) {
-  const birthdate = event?.request?.userAttributes?.birthdate;
+  const birthdate = event?.triggerSource === 'PreSignUp_SignUp'
+    ? event.request?.validationData?.birthdate
+    : event?.request?.userAttributes?.birthdate;
   const today = new Date().toISOString().slice(0, 10);
   if (typeof birthdate !== 'string' || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(birthdate) ||
       birthdate.startsWith('0000-') || birthdate > today) {

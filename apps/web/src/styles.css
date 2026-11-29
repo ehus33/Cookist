@@ -88,6 +88,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .auth-cta:hover { background: #ebe0ff; }
 .auth-cta:focus-visible { outline-color: #b6f1e3; }
 .auth-cta span { font-size: 1.25rem; }
+.auth-actions { flex-wrap: wrap; }
+.auth-signup button { justify-self: start; }
+.signup-form fieldset { display: grid; gap: 16px; margin: 0; padding: 0; border: 0; }
+.signup-form label { display: grid; gap: 6px; font-weight: 600; }
+.signup-form input { width: 100%; padding: 10px; font: inherit; border: 1px solid #6b588f; border-radius: 6px; }
 .auth-signin-error { max-width: 52ch; overflow-wrap: anywhere; color: #ffcdc9; }
 .auth-flight {
   display: grid; min-width: 0; padding: clamp(14px, 2.5vw, 24px); border: 1px solid #6b588f; border-radius: 22px;

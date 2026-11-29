@@ -46,6 +46,7 @@ beforeEach(() => {
   vi.stubEnv('VITE_COGNITO_ISSUER', 'https://cognito-idp.us-west-2.amazonaws.com/us-west-2_Test');
   vi.stubEnv('VITE_COGNITO_CLIENT_ID', 'client123');
   vi.stubEnv('VITE_COGNITO_DOMAIN', 'https://cookist.auth.us-west-2.amazoncognito.com');
+  vi.stubEnv('VITE_COGNITO_SIGNUP_ENABLED', 'false');
   mocks.getUser.mockResolvedValue(null);
   mocks.signinRedirect.mockResolvedValue(undefined);
   mocks.api.mockResolvedValue({ actorId: 'user-1' });
@@ -54,6 +55,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
   sessionStorage.clear();
   window.history.replaceState(null, '', '/');
@@ -66,14 +68,72 @@ describe('Cognito authentication', () => {
     expect(screen.getByRole('img', { name: 'Roolinx catgirl mascot' })).toHaveAttribute('src', '/roolinx-mascot.svg');
     fireEvent.click(await screen.findByRole('button', { name: 'Sign in or sign up' }));
     expect(mocks.signinRedirect).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: 'Create an account' })).not.toBeInTheDocument();
     expect(screen.queryByText('Workspace')).not.toBeInTheDocument();
   });
 
   it('opens the app only after the backend validates the access token', async () => {
+    vi.stubEnv('VITE_COGNITO_SIGNUP_ENABLED', 'true');
     mocks.getUser.mockResolvedValue({ expired: false, access_token: 'access-token' });
     render(<Authentication />);
     expect(await screen.findByText('Signed in: user-1')).toBeInTheDocument();
     expect(mocks.api).toHaveBeenCalledWith('/api/me', expect.objectContaining({ token: 'access-token' }));
+  });
+
+  it('screens out underage applicants before collecting or sending account details', async () => {
+    vi.stubEnv('VITE_COGNITO_SIGNUP_ENABLED', 'true');
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    render(<Authentication />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Create an account' }));
+    fireEvent.change(screen.getByLabelText('Birth date'), { target: { value: new Date().toISOString().slice(0, 10) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('not eligible');
+    expect(screen.queryByLabelText('Email', { exact: true })).not.toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('uses temporary Cognito validation data, verifies the code and returns to the existing sign-in flow', async () => {
+    vi.stubEnv('VITE_COGNITO_SIGNUP_ENABLED', 'true');
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ UserConfirmed: false }))
+      .mockResolvedValueOnce(Response.json({ __type: 'CodeMismatchException' }, { status: 400 }))
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(Response.json({}));
+    vi.stubGlobal('fetch', fetch);
+    render(<Authentication />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Create an account' }));
+    fireEvent.change(screen.getByLabelText('Birth date'), { target: { value: '2000-01-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'test-fixture' } });
+    fireEvent.change(screen.getByLabelText('Email', { exact: true }), { target: { value: 'test@example.invalid' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Synthetic!123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    await screen.findByRole('heading', { name: 'Verify your email' });
+    const [url, signup] = fetch.mock.calls[0];
+    expect(url.href).toBe('https://cognito-idp.us-west-2.amazonaws.com/');
+    expect(signup.headers['X-Amz-Target']).toBe('AWSCognitoIdentityProviderService.SignUp');
+    expect(JSON.parse(signup.body)).toEqual({
+      ClientId: 'client123', Username: 'test-fixture', Password: 'Synthetic!123',
+      UserAttributes: [{ Name: 'email', Value: 'test@example.invalid' }],
+      ValidationData: [{ Name: 'birthdate', Value: '2000-01-01' }],
+    });
+
+    fireEvent.change(screen.getByLabelText('Verification code'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('incorrect');
+    fireEvent.click(screen.getByRole('button', { name: 'Resend code' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('new verification code');
+    expect(fetch.mock.calls[2][1].headers['X-Amz-Target']).toBe('AWSCognitoIdentityProviderService.ResendConfirmationCode');
+    expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({ ClientId: 'client123', Username: 'test-fixture' });
+    fireEvent.change(screen.getByLabelText('Verification code'), { target: { value: '987654' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue to sign in' }));
+    expect(fetch.mock.calls[3][1].headers['X-Amz-Target']).toBe('AWSCognitoIdentityProviderService.ConfirmSignUp');
+    expect(JSON.parse(fetch.mock.calls[3][1].body)).toEqual({
+      ClientId: 'client123', Username: 'test-fixture', ConfirmationCode: '987654',
+    });
+    expect(mocks.signinRedirect).toHaveBeenCalledOnce();
   });
 
   it('keeps the app closed if the backend rejects the token', async () => {

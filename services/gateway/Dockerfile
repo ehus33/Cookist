@@ -9,6 +9,7 @@ ARG VITE_AUTH_MODE=demo
 ARG VITE_COGNITO_ISSUER
 ARG VITE_COGNITO_CLIENT_ID
 ARG VITE_COGNITO_DOMAIN
+ARG VITE_COGNITO_SIGNUP_ENABLED=false
 COPY package.json yarn.lock ./
 COPY apps/web/package.json apps/web/package.json
 RUN yarn install --frozen-lockfile --non-interactive

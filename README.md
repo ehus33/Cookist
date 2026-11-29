@@ -802,18 +802,25 @@ not a browser-only control. Deploy it as a Node.js 22 or newer Lambda in the poo
 region, with handler `pre-sign-up.handler`, and grant `cognito-idp.amazonaws.com`
 permission to invoke it scoped to the intended user pool ARN. Attach it as the pool's
 **Pre sign-up** trigger; do not overwrite an existing trigger without integrating its
-checks. Use an isolated pool with `birthdate` required and writable at signup so
-managed login prompts for it. Cognito does not let you change which attributes are
-required after creating the pool. Do not expose birth dates through application
-scopes or log trigger event payloads.
+checks. Keep the existing pool and app client to preserve account IDs and workspace
+access. For self-service signup, the trigger requires `birthdate` in temporary Cognito
+`ValidationData`, not in the stored user attributes. Cognito's managed signup does
+not send this data: the hosted signup form is no longer a supported signup path
+once the trigger is enabled. Managed **sign-in** is unchanged. Admin-created and
+first-time federated users still need a valid birth date in their attributes.
+Do not expose birth dates through application scopes or log signup payloads.
 
-Verify in the isolated pool that under-13 and missing or invalid dates are rejected,
-and a user turning 13 on the current UTC date can proceed to normal confirmation.
-Test both managed login and direct Cognito signup. The trigger checks self-reported
-dates only, does not retroactively check existing users, and rejects federated or
-admin-created signups that lack a valid date. Review whether a neutral age screen
-before collecting account details is needed under applicable children's privacy
-rules; the trigger alone does not address that collection.
+Keep `VITE_COGNITO_SIGNUP_ENABLED=false` until the rollout is ready. Test with an
+isolated Cognito pool that matches the live pool: username sign-in, required email,
+email auto-verification with a code, and a public web client with no secret. Set
+`VITE_COGNITO_SIGNUP_ENABLED=true` on the isolated web build. Verify that the app
+screens for age before collecting account details, that direct signup rejects
+under-13 and missing or invalid dates, and that someone turning 13 on the current
+UTC date can sign up, receive and confirm a code, and sign in. Verify an existing
+account still signs in and retains access. Coordinate the trigger attachment and
+web build at rollout (rollback both together); Cognito's built-in signup can
+still show a link but must reject requests without validation data. The trigger
+checks only self-reported dates and does not check existing accounts retroactively.
 
 In Stripe sandbox, enable subscription cancellation in the default Customer Portal.
 From **Manage or cancel subscription** or **Manage or cancel this site's subscription**,

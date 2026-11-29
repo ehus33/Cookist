@@ -3,9 +3,12 @@ import { test } from 'node:test';
 import { handler } from './pre-sign-up.mjs';
 
 function signup(birthdate, triggerSource = 'PreSignUp_SignUp') {
+  const attributes = birthdate === undefined ? {} : { birthdate };
   return {
     triggerSource,
-    request: { userAttributes: birthdate === undefined ? {} : { birthdate } },
+    request: triggerSource === 'PreSignUp_SignUp'
+      ? { userAttributes: {}, validationData: attributes }
+      : { userAttributes: attributes },
     response: { autoConfirmUser: false, autoVerifyEmail: false, autoVerifyPhone: false },
   };
 }
@@ -24,6 +27,19 @@ test('rejects missing and malformed birth dates on all signup paths', async (t) 
   }
   for (const invalid of ['2012-02-30', '2013-02-29', '2010-2-01', '2027-01-01', '0000-01-01']) {
     await assert.rejects(handler(signup(invalid)), /valid birth date/);
+  }
+});
+
+test('requires temporary validation data for self-service and preserves other signup paths', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-28T00:00:00Z') });
+  const direct = signup(undefined);
+  direct.request.userAttributes.birthdate = '2000-01-01';
+  await assert.rejects(handler(direct), /valid birth date/);
+  direct.request.validationData.birthdate = '2020-01-01';
+  await assert.rejects(handler(direct), /not eligible/);
+  for (const source of ['PreSignUp_AdminCreateUser', 'PreSignUp_ExternalProvider']) {
+    const event = signup('2000-01-01', source);
+    assert.deepEqual(await handler(event), event);
   }
 });
 
