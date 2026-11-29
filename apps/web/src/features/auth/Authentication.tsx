@@ -39,10 +39,15 @@ function isSignupEnabled() {
   return import.meta.env.VITE_COGNITO_SIGNUP_ENABLED === 'true';
 }
 
-export function PrelaunchSignup() {
+export function PrelaunchSignup({ showUnavailable = false }: { showUnavailable?: boolean } = {}) {
   const [config] = useState(readConfig);
   const dialog = useRef<HTMLDialogElement>(null);
-  if (!isSignupEnabled()) return null;
+  if (!isSignupEnabled() || (!config.error && !config.value)) {
+    return showUnavailable ? <div className="launch-signup">
+      <button type="button" className="auth-cta" disabled aria-describedby="launch-signup-unavailable">Create an account</button>
+      <p id="launch-signup-unavailable">Account creation isn’t enabled on this build. You can still join the waitlist.</p>
+    </div> : null;
+  }
   if (config.error) return <p role="alert">{config.error}</p>;
   if (!config.value) return null;
   return <div className="launch-signup">

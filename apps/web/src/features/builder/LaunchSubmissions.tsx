@@ -56,7 +56,7 @@ export function LaunchSubmissions({ deploymentId, session }: { deploymentId: str
 
   return <div className="builder-inbox" role="region" aria-label="Submissions">
     <h3>Submissions</h3>
-    <p>Private to your organization. Delete entries when no longer needed. This inbox does not send email automatically.</p>
+    <p>Private to your organization. Delete entries when no longer needed.</p>
     {leads?.some(lead => lead.kind === 'waitlist') &&
       <button type="button" className="secondary" disabled={deleting} onClick={() => downloadWaitlist(leads)}>Export waitlist CSV</button>}
     {error && <p role="alert">{error}</p>}

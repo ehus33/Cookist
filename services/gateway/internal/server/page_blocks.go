@@ -87,10 +87,10 @@ func hasProductCatalog(blocks []pageBlock) bool {
 }
 
 func renderPageBlocks(blocks []pageBlock, catalog string) string {
-	return renderPageBlocksWithForms(blocks, catalog, "")
+	return renderPageBlocksWithForms(blocks, catalog, "", false)
 }
 
-func renderPageBlocksWithForms(blocks []pageBlock, catalog, formBase string) string {
+func renderPageBlocksWithForms(blocks []pageBlock, catalog, formBase string, waitlistEmail bool) string {
 	var content strings.Builder
 	content.WriteString("<main>")
 	for i, block := range blocks {
@@ -126,6 +126,9 @@ func renderPageBlocksWithForms(blocks []pageBlock, catalog, formBase string) str
 				content.WriteString(`<label>Message<textarea name="message" maxlength="2000" rows="4" required></textarea></label>`)
 			} else if formBase != "" {
 				content.WriteString(`<input type="hidden" name="launch_campaign">`)
+				if waitlistEmail {
+					content.WriteString(`<label class="lead-consent"><input type="checkbox" name="launch_email" value="yes"> Email me when this site launches (optional). I can unsubscribe at any time.</label>`)
+				}
 			}
 			content.WriteString(`<label class="lead-honeypot" aria-hidden="true">Leave empty<input name="website" tabindex="-1" autocomplete="off"></label><label class="lead-consent"><input type="checkbox" name="consent" value="yes" required>I agree this business may contact me about my request.</label><button class="page-button" type="submit">` + map[bool]string{true: "Join waitlist", false: "Send message"}[block.Type == "waitlist"] + `</button></form>`)
 		}

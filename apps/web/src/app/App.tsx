@@ -5,6 +5,7 @@ import type { Session } from '../shared/types';
 import { SiteEditor } from '../features/builder/SiteEditor';
 import { LaunchAnalytics } from '../features/builder/LaunchAnalytics';
 import { LaunchSubmissions } from '../features/builder/LaunchSubmissions';
+import { WaitlistEmail } from '../features/builder/WaitlistEmail';
 import { deploymentLaunchPath, launchDeploymentId } from '../shared/launchRoute';
 import { blockError, isPageBlock } from '../features/builder/pageBlocks';
 import type { PageBlock } from '../features/builder/pageBlocks';
@@ -447,6 +448,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         : <div className="launch-report-content" key={`${authenticatedSession.actorId}:${launchSite.id}`}>
           <LaunchAnalytics deploymentId={launchSite.id} session={authenticatedSession} siteUrl={launchSite.status === 'ready' ? launchSite.url : undefined} />
           <LaunchSubmissions deploymentId={launchSite.id} session={authenticatedSession} />
+          <WaitlistEmail deploymentId={launchSite.id} session={authenticatedSession} />
         </div>}
     </section> : <section className="deployments">
       <div className="section-heading">

@@ -119,6 +119,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .launch-report-content .builder-inbox { border-top: 1px solid #dfe1da; padding-top: 24px; }
 .launch-report-content h3, .launch-report-content .builder-inbox > p { margin: 0; }
 .launch-report-content .builder-inbox > button { justify-self: start; }
+.waitlist-email-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .builder-inbox-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .builder-inbox-list li {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px;

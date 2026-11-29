@@ -20,6 +20,10 @@ it('links to a private per-site launch page and loads both reports from a direct
     if (request === '/api/deployment-access') return ownerAccess;
     if (request === '/api/deployments') return [{ id, name: 'Startup', region: 'us-west-2', status: 'ready' }];
     if (request === `${inbox}/analytics`) return { today: '2026-11-29', days: {} };
+    if (request === `${inbox}/email`) {
+      if (options?.method === 'POST') return { enabled: true, recipients: 2, limit: 100, launch: 'accepted' };
+      return { enabled: true, recipients: 2, limit: 100, launch: '' };
+    }
     if (request === inbox) return [lead];
     if (request === `${inbox}/${lead.id}` && options?.method === 'DELETE') return { deleted: true };
     throw new Error(`Unexpected request: ${request}`);
@@ -38,6 +42,12 @@ it('links to a private per-site launch page and loads both reports from a direct
   expect(await screen.findByRole('button', { name: 'Export waitlist CSV' })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Delete submission from Test visitor' }));
   expect(await screen.findByText('No submissions yet.')).toBeVisible();
+  fireEvent.click(await screen.findByRole('button', { name: 'Review launch send' }));
+  expect(screen.getByText(/Send the launch announcement to 2 confirmed subscribers/)).toBeVisible();
+  expect(api.mock.calls.some(([, , options]) => options?.method === 'POST')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+  expect(await screen.findByText(/provider accepted the announcement for 2/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Review launch send' })).toBeDisabled();
 });
 
 it.each(['viewer', 'missing site'])('does not request private launch data when access is unavailable: %s', async reason => {

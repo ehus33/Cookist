@@ -25,15 +25,16 @@ type submissionRate struct {
 }
 
 type leadSubmission struct {
-	ID        string `json:"id"`
-	FormID    string `json:"formId"`
-	Kind      string `json:"kind"`
-	Name      string `json:"name"`
-	Email     string `json:"email"`
-	Message   string `json:"message"`
-	CreatedAt string `json:"createdAt"`
-	Consent   bool   `json:"consent"`
-	Campaign  string `json:"campaign,omitempty"`
+	ID          string `json:"id"`
+	FormID      string `json:"formId"`
+	Kind        string `json:"kind"`
+	Name        string `json:"name"`
+	Email       string `json:"email"`
+	Message     string `json:"message"`
+	CreatedAt   string `json:"createdAt"`
+	Consent     bool   `json:"consent"`
+	Campaign    string `json:"campaign,omitempty"`
+	LaunchEmail bool   `json:"launchEmailOptIn,omitempty"`
 }
 
 func validFormOrigin(value string) bool {
@@ -78,7 +79,7 @@ func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Req
 		return
 	}
 	for key, values := range r.PostForm {
-		if (key != "name" && key != "email" && key != "message" && key != "website" && key != "consent" && key != "launch_campaign") || len(values) != 1 {
+		if (key != "name" && key != "email" && key != "message" && key != "website" && key != "consent" && key != "launch_campaign" && key != "launch_email") || len(values) != 1 {
 			jsonError(rw, 400, "invalid_request", "The form contains invalid fields.")
 			return
 		}
@@ -100,7 +101,12 @@ func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Req
 		return
 	}
 	w.mu.Lock()
-	defer w.mu.Unlock()
+	locked := true
+	defer func() {
+		if locked {
+			w.mu.Unlock()
+		}
+	}()
 	current, err := readDeployment(dir, parts[0])
 	if err != nil || current.Status != "ready" || current.URL != d.URL ||
 		current.TenantID != d.TenantID || current.CreatedBy != d.CreatedBy {
@@ -157,6 +163,10 @@ func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Req
 		jsonError(rw, 400, "invalid_request", "Enter a name, valid email, required message, and contact consent.")
 		return
 	}
+	if r.PostForm.Has("launch_email") && (kind != "waitlist" || r.PostForm.Get("launch_email") != "yes") {
+		jsonError(rw, 400, "invalid_request", "Invalid launch email preference.")
+		return
+	}
 	now := time.Now()
 	if !w.allowFormEvent(parts[0]+"/"+parts[1], now, 30) {
 		rw.Header().Set("Retry-After", "60")
@@ -183,7 +193,8 @@ func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Req
 		return
 	}
 	entry := leadSubmission{ID: hex.EncodeToString(random[:]), FormID: parts[1], Kind: kind, Name: name,
-		Email: email, Message: message, Consent: true, CreatedAt: now.UTC().Format("2006-01-02T15:04:05.000000000Z")}
+		Email: email, Message: message, Consent: true, CreatedAt: now.UTC().Format("2006-01-02T15:04:05.000000000Z"),
+		LaunchEmail: r.PostForm.Get("launch_email") == "yes" && w.waitlistEmail.enabledFor(d.ID)}
 	if kind == "waitlist" && r.PostForm.Has("launch_campaign") {
 		source, campaign, _ := strings.Cut(r.PostForm.Get("launch_campaign"), "/")
 		entry.Campaign = campaignKey(source, campaign)
@@ -209,11 +220,31 @@ func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Req
 			log.Printf("launch analytics signup storage failed: %v", err)
 		}
 	}
+	var welcome func() error
+	note := ""
+	if r.PostForm.Get("launch_email") == "yes" {
+		if !entry.LaunchEmail {
+			note = "<p>Launch email updates are not available right now.</p>"
+		} else if welcome, err = w.prepareWaitlistWelcome(dir, d, entry); err != nil {
+			log.Printf("launch email opt-in could not be saved for site %s: %v", d.ID, err)
+			note = "<p>Your launch email preference could not be processed.</p>"
+		}
+	}
+	w.mu.Unlock()
+	locked = false
+	if welcome != nil {
+		if err := welcome(); err != nil {
+			log.Printf("waitlist confirmation could not be verified for site %s: %v", d.ID, err)
+			note = "<p>Your place on the waitlist was saved, but we could not confirm that the email provider accepted your confirmation message.</p>"
+		} else {
+			note = "<p>Check your inbox for a link to confirm launch updates.</p>"
+		}
+	}
 	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 	rw.Header().Set("Cache-Control", "no-store")
 	rw.Header().Set("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'")
 	rw.WriteHeader(http.StatusCreated)
-	fmt.Fprintf(rw, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Submission received</title><h1>Thank you</h1><p>Your submission was saved for this business.</p><a href="%s">Back to site</a></html>`, html.EscapeString(origin))
+	fmt.Fprintf(rw, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Submission received</title><h1>Thank you</h1><p>Your submission was saved for this business.</p>%s<a href="%s">Back to site</a></html>`, note, html.EscapeString(origin))
 }
 
 // Call under the deployment worker's lock.
@@ -244,10 +275,17 @@ func (w *deploymentWorker) submissionsRoute(rw http.ResponseWriter, r *http.Requ
 		return false
 	}
 	analytics := len(parts) == 3 && parts[2] == "analytics"
-	if len(parts) > 3 || !idPattern.MatchString(parts[0]) || (len(parts) == 3 && !analytics && !idPattern.MatchString(parts[2])) {
+	email := len(parts) == 3 && parts[2] == "email"
+	if len(parts) > 3 || !idPattern.MatchString(parts[0]) || (len(parts) == 3 && !analytics && !email && !idPattern.MatchString(parts[2])) {
 		jsonError(rw, 404, "not_found", "Submission not found.")
 		return true
 	}
+	var send func()
+	defer func() {
+		if send != nil {
+			send()
+		}
+	}()
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	dir := filepath.Join(w.root, parts[0])
@@ -271,6 +309,10 @@ func (w *deploymentWorker) submissionsRoute(rw http.ResponseWriter, r *http.Requ
 		return true
 	}
 	inbox := filepath.Join(dir, "submissions")
+	if email {
+		send = w.prepareWaitlistEmailAction(rw, r, dir, d)
+		return true
+	}
 	if analytics {
 		if r.Method != http.MethodGet {
 			rw.Header().Set("Allow", "GET")
@@ -306,20 +348,30 @@ func (w *deploymentWorker) submissionsRoute(rw http.ResponseWriter, r *http.Requ
 		jsonError(rw, 405, "method_not_allowed", "Use GET for the inbox or DELETE for a submission.")
 		return true
 	}
-	entries, err := os.ReadDir(inbox)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	result, err := readLeadInbox(inbox)
+	if err != nil {
 		w.formStorageError(rw, err)
 		return true
 	}
+	sort.Slice(result, func(i, j int) bool { return result[i].CreatedAt > result[j].CreatedAt })
+	rw.Header().Set("Content-Type", "application/json")
+	rw.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(rw).Encode(result)
+	return true
+}
+
+func readLeadInbox(inbox string) ([]leadSubmission, error) {
+	entries, err := os.ReadDir(inbox)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
 	if len(entries) > 1000 {
-		w.formStorageError(rw, errors.New("submission inbox exceeds the configured bound"))
-		return true
+		return nil, errors.New("submission inbox exceeds the configured bound")
 	}
 	result := make([]leadSubmission, 0)
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") || !idPattern.MatchString(strings.TrimSuffix(entry.Name(), ".json")) {
-			w.formStorageError(rw, errors.New("unexpected submission storage entry"))
-			return true
+			return nil, errors.New("unexpected submission storage entry")
 		}
 		data, err := os.ReadFile(filepath.Join(inbox, entry.Name()))
 		var lead leadSubmission
@@ -327,18 +379,12 @@ func (w *deploymentWorker) submissionsRoute(rw http.ResponseWriter, r *http.Requ
 			err = json.Unmarshal(data, &lead)
 		}
 		if err != nil {
-			w.formStorageError(rw, err)
-			return true
+			return nil, err
 		}
 		if lead.ID != strings.TrimSuffix(entry.Name(), ".json") {
-			w.formStorageError(rw, errors.New("submission identity does not match its stored entry"))
-			return true
+			return nil, errors.New("submission identity does not match its stored entry")
 		}
 		result = append(result, lead)
 	}
-	sort.Slice(result, func(i, j int) bool { return result[i].CreatedAt > result[j].CreatedAt })
-	rw.Header().Set("Content-Type", "application/json")
-	rw.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(rw).Encode(result)
-	return true
+	return result, nil
 }

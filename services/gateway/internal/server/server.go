@@ -61,8 +61,11 @@ func newGateway(coreURL, webDist string, origins []string, deployments *deployme
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Frame-Options", "DENY")
 		if strings.HasPrefix(r.URL.Path, "/forms/") {
+			parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/forms/"), "/")
 			if deployments == nil {
 				jsonError(w, 503, "forms_unavailable", "Lead forms are not configured.")
+			} else if len(parts) == 4 && parts[1] == "email" {
+				deployments.waitlistEmailAction(w, r, parts)
 			} else if strings.HasSuffix(r.URL.Path, launchViewSuffix) && strings.Count(r.URL.Path, "/") == 4 {
 				deployments.receiveLaunchView(w, r)
 			} else {
@@ -266,6 +269,10 @@ func Run() {
 		if deployments.publicOrigin != "" && !validFormOrigin(deployments.publicOrigin) {
 			log.Fatal("COOKIST_PUBLIC_ORIGIN must be an HTTPS origin without a path for lead forms")
 		}
+		deployments.waitlistEmail, err = configureWaitlistMailer(deployments.publicOrigin)
+		if err != nil {
+			log.Fatal(err)
+		}
 		if _, err := loadAccessPolicy(deployments.accessFile); err != nil {
 			log.Fatalf("deployment access configuration is invalid: %v", err)
 		}
@@ -332,6 +339,14 @@ func Run() {
 	default:
 		log.Fatal("COOKIST_AUTH_MODE must be demo or cognito")
 	}
+	launchWaitlist, err := openLaunchWaitlist(os.Getenv("COOKIST_LAUNCH_WAITLIST_ROOT"), os.Getenv("COOKIST_PUBLIC_ORIGIN"), host)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := configureLaunchWaitlistMail(launchWaitlist); err != nil {
+		log.Fatal(err)
+	}
+	handler = withLaunchWaitlist(handler, launchWaitlist)
 	server := &http.Server{
 		Addr: net.JoinHostPort(host, env("PORT", "8080")), Handler: handler,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,

@@ -35,6 +35,7 @@ type deploymentRequest struct {
 	Products          []deploymentProduct   `json:"products,omitempty"`
 	Blocks            []pageBlock           `json:"blocks"`
 	FormOrigin        string                `json:"-"`
+	WaitlistEmail     bool                  `json:"-"`
 	DraftProducts     []builderProductDraft `json:"draftProducts,omitempty"`
 	DraftDeploymentID string                `json:"draftDeploymentId,omitempty"`
 	BillingSiteID     string                `json:"billingSiteId,omitempty"`
@@ -78,6 +79,7 @@ type deploymentWorker struct {
 	billing                                  *stripeBilling
 	featureProduct                           string
 	publicOrigin                             string
+	waitlistEmail                            *waitlistMailer
 	customDomains                            bool
 	domainResolver                           domainDNS
 	domainHTTPSProbe                         func(context.Context, string, string) bool
@@ -391,6 +393,7 @@ func (w *deploymentWorker) create(rw http.ResponseWriter, r *http.Request, acces
 	dir := filepath.Join(w.root, d.ID)
 	staging := filepath.Join(w.root, "."+d.ID+".pending")
 	if err = os.Mkdir(staging, 0700); err == nil {
+		request.WaitlistEmail = w.waitlistEmail.enabledFor(d.ID)
 		err = writeTerraformConfig(staging, request, w.account, d.ID)
 		if err == nil && request.Template == "builder" {
 			err = saveBuilderDesign(staging, request)
@@ -848,7 +851,7 @@ func terraformVariables(req deploymentRequest, account, id string) ([]byte, erro
 			return nil, errors.New("Lead forms require a configured HTTPS public origin.")
 		}
 		formBase := strings.TrimRight(req.FormOrigin, "/") + "/forms/" + id
-		content = renderPageBlocksWithForms(req.Blocks, catalog, formBase)
+		content = renderPageBlocksWithForms(req.Blocks, catalog, formBase, req.WaitlistEmail)
 		if hasWaitlist(req.Blocks) {
 			analytics = `<footer><small>This site counts page loads and waitlist signups and uses campaign tags in links to measure where they came from. Launch analytics does not use cookies.</small></footer>` +
 				`<script data-endpoint="` + escape(formBase+launchViewSuffix) + `">` + launchViewScript + `</script>`
