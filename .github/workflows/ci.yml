@@ -51,7 +51,11 @@ jobs:
         run: |
           export JAVA_HOME="${JAVA_HOME_17_X64:?Java 17 is required}"
           export PATH="$JAVA_HOME/bin:$PATH"
-          sdkmanager "platforms;android-35"
+          sdk_root="${ANDROID_HOME:?Android SDK is required}"
+          if [[ ! -f "$sdk_root/platforms/android-35/android.jar" || ! -d "$sdk_root/build-tools/35.0.0" ]]; then
+            echo "::error::Android SDK Platform 35 and Build Tools 35.0.0 are required on the runner"
+            exit 1
+          fi
 
           gradle_url=https://services.gradle.org/distributions/gradle-8.13-bin.zip
           curl --retry 3 -fsSLo "$RUNNER_TEMP/gradle.zip" "$gradle_url"
