@@ -34,12 +34,24 @@
 }
 .launch-countdown div { display: flex; flex-direction: column-reverse; gap: 8px; }
 .launch-countdown dd { margin: 0; font-size: clamp(1.75rem, 6vw, 4.5rem); font-variant-numeric: tabular-nums; line-height: 1; }
+.launch-signup { margin-top: clamp(24px, 4vw, 48px); }
+.launch-signup-dialog {
+  width: min(500px, calc(100% - 32px)); max-height: calc(100dvh - 32px);
+  padding: clamp(18px, 4vw, 32px); overflow: auto; overscroll-behavior: contain;
+  border: 0; border-radius: 12px; color: inherit; background: white; box-shadow: 0 16px 48px #292b2333;
+}
+.launch-signup-dialog::backdrop { background: #292b2370; }
+.launch-signup-close { display: block; margin: 0 0 16px auto; }
+.launch-signup-dialog .auth-signup { margin: 0; padding: 0; }
+.launch-signup-dialog h2 { margin: 0; font-size: clamp(1.7rem, 4vw, 3rem); line-height: 1.05; font-weight: 500; letter-spacing: -.04em; }
+.launch-signup-dialog .legal-footer nav { padding: 16px 0 0; }
 .launch-art {
   position: relative; isolation: isolate; display: grid; place-items: center; overflow: clip;
   min-height: clamp(16rem, 54vw, 46rem);
   color: #fff5eb; background: radial-gradient(ellipse at 48% 45%, #eb4350, #b80f28 72%, #960d21);
 }
-.launch-art .landing-mascot { width: min(72%, 570px); }
+.launch-art .landing-mascot { width: min(90%, 620px); overflow: hidden; }
+.launch-art-cue { position: absolute; inset: auto 0 0; height: 1px; }
 .launch-art-index, .launch-art-label { position: absolute; z-index: 1; }
 .launch-art-index { inset: 20px auto auto 20px; }
 .launch-art-label { inset: auto 20px 20px auto; }
@@ -49,17 +61,45 @@
   transform: rotate(-16deg);
 }
 .launch-art-orbit--cross { width: 70%; transform: rotate(20deg); }
-@supports (animation-timeline: view()) and (animation-range: entry 0% cover 70%) {
+.launch-mascot-foreground { transform-origin: 50% 50%; }
+.launch-petting-arm {
+  transform-origin: 312px 314px; transform-box: view-box;
+}
+.launch-cat-step--front, .launch-cat-step--front-near { transform-origin: 407px 372px; }
+.launch-cat-step--back, .launch-cat-step--back-near { transform-origin: 457px 372px; }
+.launch-cat-tail { transform-origin: 474px 355px; }
+@media (prefers-reduced-motion: no-preference) {
+  .launch-art[data-finale] .launch-cat { transform: translateX(34%); }
+  .launch-art[data-finale] .launch-petting-arm { transform: rotate(30deg); }
+  .launch-art[data-finale="true"] .launch-cat { animation: launch-cat-arrive 1.8s ease-out forwards; }
+  .launch-art[data-finale="true"] .launch-cat-step { animation: launch-cat-step .45s ease-in-out 4; }
+  .launch-art[data-finale="true"] :is(.launch-cat-step--back, .launch-cat-step--front-near) { animation-direction: reverse; }
+  .launch-art[data-finale="true"] .launch-cat-tail { animation: launch-cat-tail .9s ease-in-out 2; }
+  .launch-art[data-finale="true"] .launch-petting-arm { animation: launch-pet 3s 1.5s ease-in-out forwards; }
+  @keyframes launch-cat-arrive { to { transform: none; } }
+  @keyframes launch-cat-step {
+    0%, 100% { transform: rotate(0); }
+    25% { transform: rotate(-15deg); }
+    75% { transform: rotate(15deg); }
+  }
+  @keyframes launch-cat-tail { 50% { transform: rotate(14deg); } }
+  @keyframes launch-pet {
+    0% { transform: rotate(30deg); }
+    23%, 62%, 100% { transform: rotate(0); }
+    42%, 81% { transform: rotate(6deg); }
+  }
+}
+@supports (animation-timeline: view()) and (animation-range: entry 0% entry 100%) {
   @media (prefers-reduced-motion: no-preference) {
     .launch-art { view-timeline-name: --launch-art; }
-    .launch-art .landing-mascot {
+    .launch-art :is(.landing-mascot-flight, .launch-mascot-foreground) {
       animation: launch-flight auto linear both;
       animation-timeline: --launch-art;
-      animation-range: entry 0% cover 70%;
+      animation-range: entry 0% entry 85%;
     }
     @keyframes launch-flight {
       from { transform: translate(-13%, 15%) rotate(-24deg) scale(.8); }
-      to { transform: translate(10%, -5%) rotate(16deg); }
+      to { transform: none; }
     }
   }
 }

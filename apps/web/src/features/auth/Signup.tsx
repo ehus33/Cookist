@@ -17,14 +17,19 @@ function birthdateError(birthdate: string): string {
 }
 
 export function Signup({ issuer, clientId, onSignIn, onBack }: {
-  issuer: string; clientId: string; onSignIn: () => void; onBack: () => void;
-}) {
+  issuer: string; clientId: string;
+} & ({ onSignIn: () => void; onBack: () => void } | { onSignIn?: never; onBack?: never })) {
   const [step, setStep] = useState<Step>({ name: 'age' });
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { heading.current?.focus(); }, [step.name]);
+  const Container = onSignIn ? 'main' : 'section';
+  const Heading = onSignIn ? 'h1' : 'h2';
+  const isStandalone = Boolean(onSignIn);
+  useEffect(() => {
+    if (isStandalone || step.name !== 'age') heading.current?.focus();
+  }, [isStandalone, step.name]);
 
   function go(next: Step) {
     setError('');
@@ -82,19 +87,22 @@ export function Signup({ issuer, clientId, onSignIn, onBack }: {
     }
   }
 
-  return <main className="auth-page auth-signup">
-    <h1 ref={heading} tabIndex={-1}>{step.name === 'confirm' ? 'Verify your email'
-      : step.name === 'complete' ? 'Your account is ready' : 'Create a Roolinx account'}</h1>
+  return <Container className="auth-page auth-signup">
+    <Heading ref={heading} tabIndex={-1}>{step.name === 'confirm' ? 'Verify your email'
+      : step.name === 'complete' ? 'Your account is ready' : 'Create a Roolinx account'}</Heading>
+    {!onSignIn && step.name === 'age' && <p>Create your account now. Sign-in opens at launch.</p>}
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
-    {step.name === 'complete' ? <button className="auth-cta" type="button" onClick={onSignIn}>Continue to sign in</button> :
+    {step.name === 'complete' ? (onSignIn
+      ? <button className="auth-cta" type="button" onClick={onSignIn}>Continue to sign in</button>
+      : <p>You can sign in once Roolinx launches.</p>) :
       <form className="signup-form" key={step.name} onSubmit={submit}>
         <fieldset disabled={busy}>
           {step.name === 'age' && <>
             <label>Birth date <input name="birthdate" type="date" required aria-describedby="signup-age-note" /></label>
             <p id="signup-age-note">We use your birth date to check eligibility. It is not saved on your account.</p>
             <button className="auth-cta" type="submit">Continue</button>
-            <button type="button" onClick={() => go({ name: 'confirm', username: '' })}>I already have a verification code</button>
+            <button className="auth-cta" type="button" onClick={() => go({ name: 'confirm', username: '' })}>I already have a verification code</button>
           </>}
           {step.name === 'account' && <>
             <label>Username <input name="username" autoComplete="username" required maxLength={128} /></label>
@@ -110,6 +118,6 @@ export function Signup({ issuer, clientId, onSignIn, onBack }: {
           </>}
         </fieldset>
       </form>}
-    {step.name !== 'complete' && <button type="button" disabled={busy} onClick={onBack}>Back to sign in</button>}
-  </main>;
+    {onBack && step.name !== 'complete' && <button type="button" disabled={busy} onClick={onBack}>Back to sign in</button>}
+  </Container>;
 }

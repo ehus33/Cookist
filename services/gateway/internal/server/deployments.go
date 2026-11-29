@@ -813,6 +813,7 @@ func terraformVariables(req deploymentRequest, account, id string) ([]byte, erro
 	}
 	title := escape(req.Name)
 	content := "<main></main>"
+	analytics := ""
 	if req.Template == "business" {
 		title = escape(req.BusinessName)
 		var items strings.Builder
@@ -846,7 +847,12 @@ func terraformVariables(req deploymentRequest, account, id string) ([]byte, erro
 		if hasLeadForm(req.Blocks) && !validFormOrigin(req.FormOrigin) {
 			return nil, errors.New("Lead forms require a configured HTTPS public origin.")
 		}
-		content = renderPageBlocksWithForms(req.Blocks, catalog, strings.TrimRight(req.FormOrigin, "/")+"/forms/"+id)
+		formBase := strings.TrimRight(req.FormOrigin, "/") + "/forms/" + id
+		content = renderPageBlocksWithForms(req.Blocks, catalog, formBase)
+		if hasWaitlist(req.Blocks) {
+			analytics = `<footer><small>This site counts page loads and waitlist signups and uses campaign tags in links to measure where they came from. Launch analytics does not use cookies.</small></footer>` +
+				`<script data-endpoint="` + escape(formBase+launchViewSuffix) + `">` + launchViewScript + `</script>`
+		}
 	}
 	css := `body{font-family:system-ui,sans-serif;max-width:48rem;margin:4rem auto;padding:0 1.5rem;color:#262a28}li{margin:.75rem 0}`
 	body := "<body>"
@@ -859,7 +865,7 @@ func terraformVariables(req deploymentRequest, account, id string) ([]byte, erro
 		body = `<body class="generated-site site-style-` + style + `">`
 	}
 	page := `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/svg+xml" href="` + siteFaviconURL + `"><title>` + title +
-		`</title><style>` + css + `</style></head>` + body + content + `</body></html>`
+		`</title><style>` + css + `</style></head>` + body + content + analytics + `</body></html>`
 	return json.MarshalIndent(map[string]string{
 		"account_id": account, "deployment_id": id, "region": req.Region, "page_html": page,
 	}, "", "  ")

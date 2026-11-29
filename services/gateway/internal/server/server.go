@@ -63,6 +63,8 @@ func newGateway(coreURL, webDist string, origins []string, deployments *deployme
 		if strings.HasPrefix(r.URL.Path, "/forms/") {
 			if deployments == nil {
 				jsonError(w, 503, "forms_unavailable", "Lead forms are not configured.")
+			} else if strings.HasSuffix(r.URL.Path, launchViewSuffix) && strings.Count(r.URL.Path, "/") == 4 {
+				deployments.receiveLaunchView(w, r)
 			} else {
 				deployments.receiveSubmission(w, r)
 			}

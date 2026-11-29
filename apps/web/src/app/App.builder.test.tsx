@@ -5,7 +5,52 @@ import * as apiModule from '../shared/api';
 
 const session = { token: 'test-token', actorId: 'owner' };
 const ownerAccess = { role: 'platform_owner', subscribed: true, paymentRequired: false, canList: true, canCreate: true, canDelete: true };
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  window.history.replaceState(null, '', '/');
+});
+
+it('links to a private per-site launch page and loads both reports from a direct URL', async () => {
+  const id = 'a'.repeat(32);
+  const path = `/deployments/${id}/launch`;
+  const inbox = `/api/deployments/${id}/submissions`;
+  const lead = { id: 'b'.repeat(32), formId: 'waitlist', kind: 'waitlist', name: 'Test visitor', email: 'visitor@example.test', message: '', createdAt: '2026-11-29T18:12:34Z' };
+  const api = vi.spyOn(apiModule, 'api').mockImplementation(async (request, _session, options) => {
+    if (request === '/api/deployment-access') return ownerAccess;
+    if (request === '/api/deployments') return [{ id, name: 'Startup', region: 'us-west-2', status: 'ready' }];
+    if (request === `${inbox}/analytics`) return { today: '2026-11-29', days: {} };
+    if (request === inbox) return [lead];
+    if (request === `${inbox}/${lead.id}` && options?.method === 'DELETE') return { deleted: true };
+    throw new Error(`Unexpected request: ${request}`);
+  });
+  const list = render(<App authenticatedSession={session} />);
+  expect(await screen.findByRole('link', { name: 'Launch analytics for Startup' })).toHaveAttribute('href', path);
+  expect(api.mock.calls.map(([request]) => request)).not.toContain(inbox);
+  list.unmount();
+
+  window.history.replaceState(null, '', path);
+  render(<App authenticatedSession={session} />);
+  expect(await screen.findByRole('heading', { name: 'Launch analytics for Startup' })).toBeVisible();
+  expect(await screen.findByText(/No launch analytics recorded/)).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Back to deployments' })).toHaveAttribute('href', '/');
+  expect(screen.queryByRole('heading', { name: 'Deployments' })).not.toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Export waitlist CSV' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Delete submission from Test visitor' }));
+  expect(await screen.findByText('No submissions yet.')).toBeVisible();
+});
+
+it.each(['viewer', 'missing site'])('does not request private launch data when access is unavailable: %s', async reason => {
+  const id = 'a'.repeat(32);
+  window.history.replaceState(null, '', `/deployments/${id}/launch`);
+  const api = vi.spyOn(apiModule, 'api').mockImplementation(async path => {
+    if (path === '/api/deployment-access') return reason === 'viewer' ? { ...ownerAccess, role: 'viewer', canDelete: false } : ownerAccess;
+    return reason === 'viewer' ? [{ id, name: 'Startup', region: 'us-west-2', status: 'ready' }] : [];
+  });
+  render(<App authenticatedSession={session} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('deployment is unavailable or your account does not have access');
+  expect(api.mock.calls.map(([path]) => path)).toEqual(['/api/deployment-access', '/api/deployments']);
+});
 
 it('sends the designed element order and settings through the existing authorized deployment API', async () => {
   const api = vi.spyOn(apiModule, 'api').mockImplementation(async (path, _session, options) => {

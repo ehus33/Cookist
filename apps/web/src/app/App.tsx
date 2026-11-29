@@ -3,6 +3,9 @@ import type { FormEvent } from 'react';
 import { api, errorMessage } from '../shared/api';
 import type { Session } from '../shared/types';
 import { SiteEditor } from '../features/builder/SiteEditor';
+import { LaunchAnalytics } from '../features/builder/LaunchAnalytics';
+import { LaunchSubmissions } from '../features/builder/LaunchSubmissions';
+import { deploymentLaunchPath, launchDeploymentId } from '../shared/launchRoute';
 import { blockError, isPageBlock } from '../features/builder/pageBlocks';
 import type { PageBlock } from '../features/builder/pageBlocks';
 import '../../../../services/gateway/assets/site_styles.css';
@@ -36,12 +39,6 @@ function isSiteStyle(value: unknown): value is SiteStyle {
 }
 type Deployment = { id: string; name: string; region: string; status: 'running' | 'ready' | 'failed' | 'deleting' | 'cleanup_failed'; url?: string; style?: SiteStyle; canEdit?: boolean; lastUpdateError?: string };
 type BuilderDesign = { name: string; region: string; template: 'builder'; style: SiteStyle; businessName: string; listTitle: string; items: string; blocks: PageBlock[]; products?: StoreProduct[]; draftProducts?: Omit<ProductDraft, 'id'>[]; draftDeploymentId?: string; billingSiteId?: string };
-type Lead = { id: string; formId: string; kind: string; name: string; email: string; message: string; createdAt: string };
-function isLead(value: unknown): value is Lead {
-  if (!value || typeof value !== 'object') return false;
-  const lead = value as Record<string, unknown>;
-  return ['id', 'formId', 'kind', 'name', 'email', 'message', 'createdAt'].every(key => typeof lead[key] === 'string');
-}
 function isBuilderDesign(value: unknown): value is BuilderDesign {
   if (!value || typeof value !== 'object') return false;
   const design = value as Record<string, unknown>;
@@ -137,7 +134,6 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   const [billingSiteId, setBillingSiteId] = useState('');
   const [draftBusy, setDraftBusy] = useState(false);
   const [editorRevision, setEditorRevision] = useState(0);
-  const [inbox, setInbox] = useState<{ deployment: Deployment; leads: Lead[] } | null>(null);
   const nextProductId = useRef(2);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [deployments, setDeployments] = useState<Deployment[]>([]);
@@ -153,6 +149,8 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   const previewItems = items.split('\n').map(item => item.trim()).filter(Boolean);
   const usesProducts = template === 'storefront' || (template === 'builder' && blocks.some(block => block.type === 'products'));
   const visibleDeployments = loadedActor === authenticatedSession?.actorId ? deployments : [];
+  const launchId = launchDeploymentId(location.pathname);
+  const launchSite = currentAccess?.canDelete ? visibleDeployments.find(site => site.id === launchId) : undefined;
   const newDeploymentButton = useRef<HTMLButtonElement>(null);
   const requestVersion = useRef(0);
   const sessionVersion = useRef(0);
@@ -175,7 +173,6 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     setBlocks([]);
     setEditingId(null);
     setBillingSiteId('');
-    setInbox(null);
     setDraftBusy(false);
     setName('');
     setBusinessName('');
@@ -363,38 +360,6 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     }
   }
 
-  async function loadInbox(target: Deployment) {
-    if (!authenticatedSession || draftBusy || !currentAccess?.canDelete) return;
-    const version = sessionVersion.current;
-    setDraftBusy(true);
-    setMessage(null);
-    try {
-      const leads = await api<unknown>(`/api/deployments/${target.id}/submissions`, authenticatedSession);
-      if (version !== sessionVersion.current) return;
-      if (!Array.isArray(leads) || !leads.every(isLead)) throw new Error('The server returned an invalid inbox.');
-      setInbox({ deployment: target, leads });
-    } catch (error) {
-      if (version === sessionVersion.current) setMessage({ text: errorMessage(error), error: true });
-    } finally {
-      if (version === sessionVersion.current) setDraftBusy(false);
-    }
-  }
-
-  async function deleteLead(id: string) {
-    if (!authenticatedSession || !inbox || draftBusy || !currentAccess?.canDelete) return;
-    const version = sessionVersion.current;
-    setDraftBusy(true);
-    try {
-      const result = await api<unknown>(`/api/deployments/${inbox.deployment.id}/submissions/${id}`, authenticatedSession, { method: 'DELETE' });
-      if (!result || typeof result !== 'object' || !('deleted' in result) || result.deleted !== true) throw new Error('The server did not confirm submission deletion.');
-      if (version === sessionVersion.current) setInbox(current => current ? { ...current, leads: current.leads.filter(lead => lead.id !== id) } : null);
-    } catch (error) {
-      if (version === sessionVersion.current) setMessage({ text: errorMessage(error), error: true });
-    } finally {
-      if (version === sessionVersion.current) setDraftBusy(false);
-    }
-  }
-
   function updateProduct(id: number, field: 'name' | 'description' | 'price' | 'paymentLink', value: string) {
     setProducts(previous => previous.map(product => product.id === id ? { ...product, [field]: value } : product));
   }
@@ -472,7 +437,18 @@ export function App({ authenticatedSession, onSignOut, authError }: {
       {authenticatedSession && <button type="button" onClick={onSignOut}>Sign out</button>}
     </header>
     {authError && <p className="error" role="alert">{authError}</p>}
-    <section className="deployments">
+    {launchId ? <section className="launch-report-page">
+      <a href="/">Back to deployments</a>
+      <h2>{launchSite ? `Launch analytics for ${launchSite.name}` : 'Launch analytics'}</h2>
+      {!authenticatedSession ? <p>Sign in with an authorized account to view launch analytics.</p>
+        : loadError ? <p role="alert">{loadError}</p>
+        : !currentAccess ? <p role="status">Checking deployment access...</p>
+        : !launchSite ? <p role="alert">This deployment is unavailable or your account does not have access to its launch analytics.</p>
+        : <div className="launch-report-content" key={`${authenticatedSession.actorId}:${launchSite.id}`}>
+          <LaunchAnalytics deploymentId={launchSite.id} session={authenticatedSession} />
+          <LaunchSubmissions deploymentId={launchSite.id} session={authenticatedSession} />
+        </div>}
+    </section> : <section className="deployments">
       <div className="section-heading">
         <div><h2>Deployments</h2><p>Create and manage deployments in your AWS account.</p></div>
         <button ref={newDeploymentButton} type="button" className="primary" disabled={!!authenticatedSession && !currentAccess?.canCreate}
@@ -528,7 +504,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
           {deployment.canEdit && currentAccess?.canCreate && <button type="button" disabled={draftBusy || submitting} onClick={() => void editSite(deployment)}>Edit {deployment.name}</button>}
           {currentAccess?.billingModel === 'site-features' && currentAccess.role === 'customer_admin' && authenticatedSession &&
             <SiteBilling key={`${authenticatedSession.actorId}-${deployment.id}`} session={authenticatedSession} siteId={deployment.id} portalOnly />}
-          {currentAccess?.canDelete && <button type="button" disabled={draftBusy} onClick={() => void loadInbox(deployment)}>Submissions for {deployment.name}</button>}
+          {currentAccess?.canDelete && <a href={deploymentLaunchPath(deployment.id)} aria-label={`Launch analytics for ${deployment.name}`}>Launch analytics</a>}
           {deployment.url && currentAccess && !currentAccess.paymentRequired &&
             <a href={deployment.url} target="_blank" rel="noreferrer">Open site</a>}
           {deployment.status === 'ready' && deployment.url && currentAccess?.canConnectDomain && authenticatedSession &&
@@ -544,18 +520,9 @@ export function App({ authenticatedSession, onSignOut, authError }: {
             </button>}
         </li>)}
       </ul>}
-      {inbox && currentAccess?.canDelete && <section className="builder-inbox" aria-label={`Submissions for ${inbox.deployment.name}`}>
-        <h3>Submissions for {inbox.deployment.name}</h3>
-        <p>Private to your organization. Delete entries when no longer needed. This inbox does not send email automatically.</p>
-        <button type="button" className="secondary" onClick={() => setInbox(null)}>Close inbox</button>
-        {!inbox.leads.length ? <p>No submissions yet.</p> : <ul>{inbox.leads.map(lead => <li key={lead.id}>
-          <strong>{lead.name}</strong> — {lead.kind}<p>{lead.email}</p><p>{lead.message}</p><small>{lead.createdAt}</small>
-          <button type="button" disabled={draftBusy} onClick={() => void deleteLead(lead.id)}>Delete submission from {lead.name}</button>
-        </li>)}</ul>}
-      </section>}
       {deleteTarget && currentAccess?.canDelete && <section role="region" aria-label={`Confirm deletion of ${deleteTarget.name}`}>
         <h3>Delete {deleteTarget.name}?</h3>
-        <p>This permanently deletes this deployment's AWS resources, site content, saved design, and submissions. After successful cleanup,
+        <p>This permanently deletes this deployment's AWS resources, site content, saved design, submissions, and launch analytics. After successful cleanup,
           its saved state is removed and its deployment slot is freed. Previously incurred AWS charges are not refunded.</p>
         <button type="button" className="primary" disabled={!!deleting} onClick={() => void deleteDeployment(deleteTarget)}>
           {deleting ? 'Starting cleanup...' : 'Confirm delete'}
@@ -674,6 +641,6 @@ export function App({ authenticatedSession, onSignOut, authError }: {
           <button type="button" className="secondary" disabled={submitting} onClick={() => { setCreating(false); setMessage(null); newDeploymentButton.current?.focus(); }}>Cancel</button></div>
         {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
       </form>}
-    </section>
+    </section>}
   </main>;
 }

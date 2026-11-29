@@ -1,5 +1,19 @@
 # @cookist/web
 
+## 1.9.1
+
+### Patch Changes
+
+- Skip the launch countdown by default in local Vite development so contributors can open the workspace directly. Use the development-only `/feature-flags` route to toggle the countdown for the current browser without restarting Vite. Production builds keep the countdown on by default and do not include the portal.
+
+## 1.9.0
+
+### Minor Changes
+
+- Add a pre-launch signup dialog so visitors can create an age-gated account and verify their email before the sign-in page opens at launch.
+
+  Add a scroll-triggered countdown finale where a silver-haired catgirl pets a visiting cat, with a still pose for visitors who prefer reduced motion.
+
 ## 1.8.3
 
 ### Patch Changes

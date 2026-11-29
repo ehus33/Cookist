@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func leadFixture(t *testing.T, w *deploymentWorker) deployment {
@@ -113,8 +114,118 @@ func TestGeneratedLeadFormsUseConfiguredPublicEndpoint(t *testing.T) {
 		!strings.Contains(page, `method="post"`) || !strings.Contains(page, "&lt;Contact&gt;") || !strings.Contains(page, `name="consent"`) {
 		t.Fatal("Missing safe working form output")
 	}
+	if strings.Contains(page, launchViewSuffix) {
+		t.Fatal("Contact-only sites should not collect launch analytics")
+	}
 	req.FormOrigin = ""
 	if _, err := terraformVariables(req, "123456789012", strings.Repeat("c", 32)); err == nil {
 		t.Fatal("Form rendered without a configured public endpoint")
+	}
+}
+
+func TestLaunchAnalyticsCountsPublishedViewsAndSavedWaitlistSignups(t *testing.T) {
+	w, core := testWorker(t)
+	d := leadFixture(t, w)
+	gateway, err := newGateway(core.URL, t.TempDir(), nil, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	design := deploymentRequest{Name: d.Name, Region: d.Region, Template: "builder", FormOrigin: "https://portal.example",
+		Blocks: []pageBlock{{ID: "waitlist", Type: "waitlist", Text: "Join us", Align: "left", Size: "medium"}}}
+	data, err := terraformVariables(design, "123456789012", d.ID)
+	var variables map[string]string
+	if err != nil || json.Unmarshal(data, &variables) != nil {
+		t.Fatalf("Could not render published page: %v", err)
+	}
+	path := "/forms/" + d.ID + "/analytics/view"
+	if !strings.Contains(variables["page_html"], `data-endpoint="https://portal.example`+path+`"`) ||
+		!strings.Contains(variables["page_html"], `name="launch_campaign"`) {
+		t.Fatal("Missing analytics integration on published waitlist page")
+	}
+	for _, sample := range []struct {
+		origin, body string
+		status       int
+	}{
+		{"https://unrelated.example", "Newsletter/Launch", 403},
+		{d.URL, strings.Repeat("a", 101), 400},
+		{d.URL, "Newsletter/Launch", 204},
+		{d.URL, "person@example.org/", 204},
+	} {
+		r := httptest.NewRequest("POST", path, strings.NewReader(sample.body))
+		r.Header.Set("Origin", sample.origin)
+		rec := httptest.NewRecorder()
+		gateway.ServeHTTP(rec, r)
+		if rec.Code != sample.status || (rec.Code == 204 && rec.Header().Get("Access-Control-Allow-Origin") != d.URL) {
+			t.Fatalf("view: got %d %s, expected %d", rec.Code, rec.Body, sample.status)
+		}
+	}
+	values := url.Values{"name": {"Visitor"}, "email": {"visitor@example.com"}, "launch_campaign": {"Newsletter/Launch"}}
+	if rec := sendLead(w, d, "waitlist", d.URL, values); rec.Code != 400 {
+		t.Fatalf("waitlist accepted without consent: %d", rec.Code)
+	}
+	values.Set("consent", "yes")
+	if rec := sendLead(w, d, "waitlist", d.URL, values); rec.Code != 201 {
+		t.Fatalf("waitlist failed: %d %s", rec.Code, rec.Body)
+	}
+	values.Del("launch_campaign")
+	values.Set("message", "Contact me")
+	if rec := sendLead(w, d, "contact", d.URL, values); rec.Code != 201 {
+		t.Fatalf("contact failed: %d %s", rec.Code, rec.Body)
+	}
+	apiPath := "/api/deployments/" + d.ID + "/submissions/analytics"
+	r := httptest.NewRequest("GET", apiPath, nil)
+	rec := httptest.NewRecorder()
+	w.ServeHTTP(rec, r)
+	if rec.Code != 401 {
+		t.Fatalf("unauthenticated analytics: %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	w.submissionsRoute(rec, r, deploymentAccess{ActorID: "outsider", TenantID: "other", Role: "customer_admin", CanDelete: true})
+	if rec.Code != 404 {
+		t.Fatalf("cross-tenant analytics: %d", rec.Code)
+	}
+	r.Header.Set("Authorization", "Bearer owner")
+	rec = httptest.NewRecorder()
+	w.ServeHTTP(rec, r)
+	var report struct{ Days launchAnalytics }
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &report) != nil {
+		t.Fatalf("analytics failed: %d %s", rec.Code, rec.Body)
+	}
+	var tagged, untagged launchCounts
+	for _, day := range report.Days {
+		tag := day["newsletter/launch"]
+		tagged.Views += tag.Views
+		tagged.Signups += tag.Signups
+		untagged.Views += day["/"].Views
+		untagged.Signups += day["/"].Signups
+	}
+	if tagged != (launchCounts{Views: 1, Signups: 1}) || untagged != (launchCounts{Views: 1}) ||
+		strings.Contains(rec.Body.String(), "example") {
+		t.Fatalf("unexpected analytics: %s", rec.Body)
+	}
+}
+
+func TestLaunchAnalyticsBoundsHistoryAndDailyCampaigns(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 8, 15, 15, 0, 0, 0, time.UTC)
+	day := make(map[string]launchCounts)
+	for i := range 50 {
+		day[time.Unix(int64(i), 0).UTC().Format("150405")+"/"] = launchCounts{Views: 1}
+	}
+	data, err := json.Marshal(launchAnalytics{now.Format(time.DateOnly): day, now.AddDate(0, 0, -30).Format(time.DateOnly): {"expired/": {Views: 1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := atomicBuilderFile(filepath.Join(dir, "launch-analytics.json"), data); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordLaunchEvent(dir, "overflow/", now, false); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := os.ReadFile(filepath.Join(dir, "launch-analytics.json"))
+	var result launchAnalytics
+	if err != nil || json.Unmarshal(stored, &result) != nil || len(result) != 1 ||
+		len(result[now.Format(time.DateOnly)]) != 51 || result[now.Format(time.DateOnly)]["_other"].Views != 1 {
+		t.Fatalf("unexpected analytics retention: %s %v", stored, err)
 	}
 }

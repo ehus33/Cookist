@@ -1,0 +1,48 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import * as apiModule from '../../shared/api';
+import { LaunchAnalytics, waitlistCsv } from './LaunchAnalytics';
+
+const session = { actorId: 'owner', token: 'test-token' };
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+it('shows daily and campaign conversion for the reporting window', async () => {
+  vi.spyOn(apiModule, 'api').mockResolvedValue({
+    today: '2026-08-15',
+    days: {
+      '2026-08-15': { 'newsletter/launch': { views: 4, signups: 1 }, '/': { views: 0, signups: 1 } },
+      '2026-08-14': { 'newsletter/launch': { views: 1, signups: 0 } },
+      '2026-07-16': { 'newsletter/launch': { views: 20, signups: 0 } },
+    },
+  });
+  render(<LaunchAnalytics deploymentId="site" session={session} />);
+  expect(screen.getByRole('status')).toHaveTextContent('Loading launch analytics');
+  const campaign = (await screen.findByRole('rowheader', { name: 'newsletter / launch' })).closest('tr')!;
+  expect(within(campaign).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['5', '1', '20.0%']);
+  const untagged = screen.getByRole('rowheader', { name: 'Untagged' }).closest('tr')!;
+  expect(within(untagged).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['0', '1', '—']);
+  expect(screen.getByText('40.0%')).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Daily activity'));
+  expect(screen.getByRole('rowheader', { name: '2026-07-17' })).toBeInTheDocument();
+  expect(screen.queryByRole('rowheader', { name: '2026-07-16' })).not.toBeInTheDocument();
+});
+
+it('shows report errors independently and lets operators retry to an empty report', async () => {
+  const api = vi.spyOn(apiModule, 'api')
+    .mockResolvedValueOnce({ today: '2026-08-15', days: { '2026-08-15': { '/': { views: -1, signups: 0 } } } })
+    .mockResolvedValueOnce({ today: '2026-08-15', days: {} });
+  render(<LaunchAnalytics deploymentId="site" session={session} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('invalid launch analytics');
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh analytics' }));
+  expect(await screen.findByText(/No launch analytics recorded/)).toBeInTheDocument();
+  expect(api).toHaveBeenLastCalledWith('/api/deployments/site/submissions/analytics', session, expect.objectContaining({ signal: expect.anything() }));
+});
+
+it('exports only waitlist entries and protects cells from spreadsheet formulas', () => {
+  const lead = { kind: 'waitlist', name: '  =SUM(1,2)', email: '+visitor@example.org', createdAt: '2026-08-15', campaign: 'newsletter/launch' };
+  expect(waitlistCsv([lead, { ...lead, name: 'Lynn, "L"', campaign: undefined }, { ...lead, kind: 'contact' }])).toBe(
+    `"Name","Email","Submitted at (UTC)","UTM source","UTM campaign"\r\n` +
+    `"\'  =SUM(1,2)","\'+visitor@example.org","2026-08-15","newsletter","launch"\r\n` +
+    `"Lynn, ""L""","\'+visitor@example.org","2026-08-15","",""\r\n`,
+  );
+});

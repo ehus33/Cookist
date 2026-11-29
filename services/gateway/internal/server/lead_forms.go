@@ -33,6 +33,7 @@ type leadSubmission struct {
 	Message   string `json:"message"`
 	CreatedAt string `json:"createdAt"`
 	Consent   bool   `json:"consent"`
+	Campaign  string `json:"campaign,omitempty"`
 }
 
 func validFormOrigin(value string) bool {
@@ -77,7 +78,7 @@ func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Req
 		return
 	}
 	for key, values := range r.PostForm {
-		if (key != "name" && key != "email" && key != "message" && key != "website" && key != "consent") || len(values) != 1 {
+		if (key != "name" && key != "email" && key != "message" && key != "website" && key != "consent" && key != "launch_campaign") || len(values) != 1 {
 			jsonError(rw, 400, "invalid_request", "The form contains invalid fields.")
 			return
 		}
@@ -152,31 +153,16 @@ func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Req
 	address, emailErr := mail.ParseAddress(email)
 	if name == "" || len(name) > 160 || len(email) > 254 || emailErr != nil || address.Address != email ||
 		len(message) > 2000 || (kind == "contact" && message == "") || (kind == "waitlist" && message != "") ||
-		r.PostForm.Get("consent") != "yes" || r.PostForm.Get("website") != "" {
+		r.PostForm.Get("consent") != "yes" || r.PostForm.Get("website") != "" || (kind != "waitlist" && r.PostForm.Has("launch_campaign")) {
 		jsonError(rw, 400, "invalid_request", "Enter a name, valid email, required message, and contact consent.")
 		return
 	}
 	now := time.Now()
-	if w.formRates == nil {
-		w.formRates = make(map[string]submissionRate)
-	}
-	for key, rate := range w.formRates {
-		if now.Sub(rate.Started) >= time.Minute {
-			delete(w.formRates, key)
-		}
-	}
-	key := parts[0] + "/" + parts[1]
-	rate := w.formRates[key]
-	if rate.Count >= 30 {
+	if !w.allowFormEvent(parts[0]+"/"+parts[1], now, 30) {
 		rw.Header().Set("Retry-After", "60")
 		jsonError(rw, 429, "rate_limited", "This form is receiving too many submissions. Try again in a minute.")
 		return
 	}
-	if rate.Count == 0 {
-		rate.Started = now
-	}
-	rate.Count++
-	w.formRates[key] = rate
 	inbox := filepath.Join(dir, "submissions")
 	if err := os.MkdirAll(inbox, 0700); err != nil {
 		w.formStorageError(rw, err)
@@ -198,6 +184,10 @@ func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Req
 	}
 	entry := leadSubmission{ID: hex.EncodeToString(random[:]), FormID: parts[1], Kind: kind, Name: name,
 		Email: email, Message: message, Consent: true, CreatedAt: now.UTC().Format("2006-01-02T15:04:05.000000000Z")}
+	if kind == "waitlist" && r.PostForm.Has("launch_campaign") {
+		source, campaign, _ := strings.Cut(r.PostForm.Get("launch_campaign"), "/")
+		entry.Campaign = campaignKey(source, campaign)
+	}
 	data, err = json.Marshal(entry)
 	if err == nil {
 		var file *os.File
@@ -214,6 +204,11 @@ func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Req
 		w.formStorageError(rw, err)
 		return
 	}
+	if entry.Campaign != "" {
+		if err := recordLaunchEvent(dir, entry.Campaign, now, true); err != nil {
+			log.Printf("launch analytics signup storage failed: %v", err)
+		}
+	}
 	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 	rw.Header().Set("Cache-Control", "no-store")
 	rw.Header().Set("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'")
@@ -221,12 +216,35 @@ func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Req
 	fmt.Fprintf(rw, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Submission received</title><h1>Thank you</h1><p>Your submission was saved for this business.</p><a href="%s">Back to site</a></html>`, html.EscapeString(origin))
 }
 
+// Call under the deployment worker's lock.
+func (w *deploymentWorker) allowFormEvent(key string, now time.Time, limit int) bool {
+	if w.formRates == nil {
+		w.formRates = make(map[string]submissionRate)
+	}
+	for key, rate := range w.formRates {
+		if now.Sub(rate.Started) >= time.Minute {
+			delete(w.formRates, key)
+		}
+	}
+	rate := w.formRates[key]
+	if rate.Count >= limit {
+		return false
+	}
+	if rate.Count == 0 {
+		rate.Started = now
+	}
+	rate.Count++
+	w.formRates[key] = rate
+	return true
+}
+
 func (w *deploymentWorker) submissionsRoute(rw http.ResponseWriter, r *http.Request, access deploymentAccess) bool {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/deployments/"), "/")
 	if !strings.HasPrefix(r.URL.Path, "/api/deployments/") || len(parts) < 2 || parts[1] != "submissions" {
 		return false
 	}
-	if len(parts) > 3 || !idPattern.MatchString(parts[0]) || (len(parts) == 3 && !idPattern.MatchString(parts[2])) {
+	analytics := len(parts) == 3 && parts[2] == "analytics"
+	if len(parts) > 3 || !idPattern.MatchString(parts[0]) || (len(parts) == 3 && !analytics && !idPattern.MatchString(parts[2])) {
 		jsonError(rw, 404, "not_found", "Submission not found.")
 		return true
 	}
@@ -253,6 +271,24 @@ func (w *deploymentWorker) submissionsRoute(rw http.ResponseWriter, r *http.Requ
 		return true
 	}
 	inbox := filepath.Join(dir, "submissions")
+	if analytics {
+		if r.Method != http.MethodGet {
+			rw.Header().Set("Allow", "GET")
+			jsonError(rw, 405, "method_not_allowed", "Use GET for launch analytics.")
+			return true
+		}
+		now := time.Now().UTC()
+		result, err := readLaunchAnalytics(dir, now)
+		if err != nil {
+			log.Printf("launch analytics read failed: %v", err)
+			jsonError(rw, 500, "storage_error", "Unable to load launch analytics.")
+			return true
+		}
+		rw.Header().Set("Content-Type", "application/json")
+		rw.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(rw).Encode(map[string]any{"today": now.Format(time.DateOnly), "days": result})
+		return true
+	}
 	if r.Method == http.MethodDelete && len(parts) == 3 {
 		if err := os.Remove(filepath.Join(inbox, parts[2]+".json")); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
