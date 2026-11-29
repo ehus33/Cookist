@@ -3,10 +3,13 @@ import { api, errorMessage } from '../../shared/api';
 import type { Session } from '../../shared/types';
 
 type Counts = { views: number; signups: number };
+type DailyCounts = Counts & { date: string };
 type Report = { today: string; days: Record<string, Record<string, Counts>> };
 type ReportState = { report: Report } | { error: string };
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const campaignPattern = /^(?:[a-z0-9][a-z0-9_-]{0,39})?\/(?:[a-z0-9][a-z0-9_-]{0,39})?$/;
+const tagPattern = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -40,7 +43,54 @@ function CampaignName({ tag }: { tag: string }) {
   return <>{source || 'No source'} / {campaign || 'No campaign'}</>;
 }
 
-function AnalyticsReport({ report }: { report: Report }) {
+function DailyChart({ daily, metric, label }: { daily: DailyCounts[]; metric: keyof Counts; label: string }) {
+  const max = Math.max(...daily.map(day => day[metric]));
+  return <div className={`launch-chart launch-chart-${metric}`}>
+    <div className="launch-chart-heading"><strong>{label}</strong><span>Scale: 0–{max || 1}</span></div>
+    {!max && <p>No {label.toLowerCase()} recorded.</p>}
+    <div className="launch-chart-bars" aria-hidden="true">
+      {daily.map(day => <div key={day.date} className="launch-chart-column" title={`${day.date}: ${day[metric]}`}>
+        <span style={{ height: `${max ? day[metric] / max * 100 : 0}%` }} />
+      </div>)}
+    </div>
+  </div>;
+}
+
+function CampaignLink({ siteUrl }: { siteUrl: string }) {
+  const [source, setSource] = useState('newsletter');
+  const [campaign, setCampaign] = useState('launch');
+  const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
+  const normalizedSource = source.trim().toLowerCase();
+  const normalizedCampaign = campaign.trim().toLowerCase();
+  const link = new URL(siteUrl);
+  link.searchParams.set('utm_source', normalizedSource);
+  link.searchParams.set('utm_campaign', normalizedCampaign);
+  const taggedUrl = tagPattern.test(normalizedSource) && tagPattern.test(normalizedCampaign) ? link.href : '';
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(taggedUrl);
+      setFeedback({ text: 'Campaign link copied.', error: false });
+    } catch {
+      setFeedback({ text: 'Could not copy automatically. Select and copy the campaign link below.', error: true });
+    }
+  }
+
+  return <div className="launch-campaign-link">
+    <h4>Build a campaign link</h4>
+    <p>Share a tagged link to see which campaign drives signups. Use up to 40 letters, numbers, hyphens, or underscores per tag, starting with a letter or number. Don’t include personal information.</p>
+    <div className="launch-campaign-fields">
+      <label>UTM source<input value={source} maxLength={40} onChange={event => { setSource(event.target.value); setFeedback(null); }} /></label>
+      <label>UTM campaign<input value={campaign} maxLength={40} onChange={event => { setCampaign(event.target.value); setFeedback(null); }} /></label>
+    </div>
+    <label>Campaign link<input readOnly value={taggedUrl} onFocus={event => event.currentTarget.select()} /></label>
+    {!taggedUrl && <p role="status">Enter a valid source and campaign to generate the link.</p>}
+    <button type="button" className="secondary" disabled={!taggedUrl} onClick={() => void copy()}>Copy campaign link</button>
+    {feedback && <p role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
+  </div>;
+}
+
+function AnalyticsReport({ report, siteUrl }: { report: Report; siteUrl?: string }) {
   const today = Date.parse(report.today);
   const daily = Array.from({ length: 30 }, (_, offset) => {
     const date = new Date(today - offset * 86400000).toISOString().slice(0, 10);
@@ -48,7 +98,11 @@ function AnalyticsReport({ report }: { report: Report }) {
   });
   const total = sum(daily);
   if (!total.views && !total.signups) {
-    return <p>No launch analytics recorded in the last 30 days. Publish or republish a page with a waitlist to start tracking.</p>;
+    return <div className="launch-empty">
+      <h4>No launch analytics recorded yet</h4>
+      <p>Publish or republish a page with a waitlist to start tracking. Share the link and return here after visitors arrive.</p>
+      {siteUrl && <CampaignLink siteUrl={siteUrl} />}
+    </div>;
   }
   const campaigns = new Map<string, Counts>();
   for (const day of daily) {
@@ -59,9 +113,28 @@ function AnalyticsReport({ report }: { report: Report }) {
   }
   const ranked = [...campaigns].sort(([aTag, a], [bTag, b]) =>
     b.signups - a.signups || b.views - a.views || aTag.localeCompare(bTag));
+  const top = ranked.filter(([tag, counts]) => tag !== '/' && tag !== '_other' && (counts.views || counts.signups)).slice(0, 3);
+  const chronological = [...daily].reverse();
   return <>
-    <p><strong>{total.views}</strong> page views · <strong>{total.signups}</strong> waitlist signups · <strong>{ratio(total)}</strong> conversion</p>
+    <dl className="launch-metrics">
+      <div><dt>Page views</dt><dd>{total.views.toLocaleString()}</dd></div>
+      <div><dt>Waitlist signups</dt><dd>{total.signups.toLocaleString()}</dd></div>
+      <div><dt>Conversion</dt><dd>{ratio(total)}</dd></div>
+    </dl>
     <p>Conversion is successful submissions divided by recorded page loads, not unique visitors. Blocked tracking or signups on a later day can skew this ratio.</p>
+    <div className="launch-trends">
+      <h4>Daily trends <small>UTC · Separate scales</small></h4>
+      <DailyChart daily={chronological} metric="views" label="Page views" />
+      <DailyChart daily={chronological} metric="signups" label="Waitlist signups" />
+      <div className="launch-chart-dates"><span>{shortDate.format(Date.parse(chronological[0].date))}</span><span>{shortDate.format(today)}</span></div>
+    </div>
+    <div className="launch-top-campaigns">
+      <h4>Top campaigns</h4>
+      {top.length ? <ol>{top.map(([tag, counts]) => <li key={tag}>
+        <strong><CampaignName tag={tag} /></strong>
+        <span>{counts.signups.toLocaleString()} {counts.signups === 1 ? 'signup' : 'signups'} · {counts.views.toLocaleString()} {counts.views === 1 ? 'view' : 'views'} · {ratio(counts)} conversion</span>
+      </li>)}</ol> : <p>No tagged campaign activity yet.</p>}
+    </div>
     <details>
       <summary>Daily activity</summary>
       <table>
@@ -72,7 +145,7 @@ function AnalyticsReport({ report }: { report: Report }) {
         </tr>)}</tbody>
       </table>
     </details>
-    <details open>
+    <details>
       <summary>Campaign breakdown</summary>
       <table>
         <thead><tr><th scope="col">Source / campaign</th><th scope="col">Views</th><th scope="col">Signups</th><th scope="col">Conversion</th></tr></thead>
@@ -84,7 +157,7 @@ function AnalyticsReport({ report }: { report: Report }) {
   </>;
 }
 
-export function LaunchAnalytics({ deploymentId, session }: { deploymentId: string; session: Session }) {
+export function LaunchAnalytics({ deploymentId, session, siteUrl }: { deploymentId: string; session: Session; siteUrl?: string }) {
   const [state, setState] = useState<ReportState | null>(null);
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
@@ -100,13 +173,15 @@ export function LaunchAnalytics({ deploymentId, session }: { deploymentId: strin
     return () => controller.abort();
   }, [deploymentId, session, refresh]);
   return <section className="launch-analytics" aria-label="Launch analytics">
-    <h3>Last 30 days</h3>
-    <button type="button" className="secondary" disabled={!state} onClick={() => {
-      setState(null);
-      setRefresh(current => current + 1);
-    }}>Refresh analytics</button>
+    <div className="launch-analytics-heading">
+      <h3>Last 30 days</h3>
+      <button type="button" className="secondary" disabled={!state} onClick={() => {
+        setState(null);
+        setRefresh(current => current + 1);
+      }}>Refresh analytics</button>
+    </div>
     {!state ? <p role="status">Loading launch analytics...</p> : 'error' in state
-      ? <p role="alert">{state.error}</p> : <AnalyticsReport report={state.report} />}
+      ? <p role="alert">{state.error}</p> : <AnalyticsReport report={state.report} siteUrl={siteUrl} />}
   </section>;
 }
 

@@ -17,7 +17,12 @@ it('shows daily and campaign conversion for the reporting window', async () => {
   });
   render(<LaunchAnalytics deploymentId="site" session={session} />);
   expect(screen.getByRole('status')).toHaveTextContent('Loading launch analytics');
-  const campaign = (await screen.findByRole('rowheader', { name: 'newsletter / launch' })).closest('tr')!;
+  await screen.findByRole('heading', { name: /Daily trends/ });
+  expect(screen.getByText('Scale: 0–4')).toBeVisible();
+  expect(screen.getByText('Scale: 0–2')).toBeVisible();
+  expect(screen.getByText('1 signup · 5 views · 20.0% conversion')).toBeVisible();
+  fireEvent.click(screen.getByText('Campaign breakdown'));
+  const campaign = screen.getByRole('rowheader', { name: 'newsletter / launch' }).closest('tr')!;
   expect(within(campaign).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['5', '1', '20.0%']);
   const untagged = screen.getByRole('rowheader', { name: 'Untagged' }).closest('tr')!;
   expect(within(untagged).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['0', '1', '—']);
@@ -25,6 +30,33 @@ it('shows daily and campaign conversion for the reporting window', async () => {
   fireEvent.click(screen.getByText('Daily activity'));
   expect(screen.getByRole('rowheader', { name: '2026-07-17' })).toBeInTheDocument();
   expect(screen.queryByRole('rowheader', { name: '2026-07-16' })).not.toBeInTheDocument();
+});
+
+it('builds a tagged link from the published URL and leaves it selectable if clipboard access fails', async () => {
+  vi.spyOn(apiModule, 'api').mockResolvedValue({ today: '2026-08-15', days: {} });
+  const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Permission denied'));
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  try {
+    render(<LaunchAnalytics deploymentId="site" session={session} siteUrl="https://startup.cloudfront.net" />);
+    const copy = await screen.findByRole('button', { name: 'Copy campaign link' });
+    const source = screen.getByLabelText('UTM source');
+    fireEvent.change(source, { target: { value: 'bad tag' } });
+    expect(copy).toBeDisabled();
+    fireEvent.change(source, { target: { value: 'Partner_One' } });
+    const expected = 'https://startup.cloudfront.net/?utm_source=partner_one&utm_campaign=launch';
+    const link = screen.getByRole('textbox', { name: 'Campaign link' });
+    expect(link).toHaveValue(expected);
+    fireEvent.click(copy);
+    expect(await screen.findByText('Campaign link copied.')).toBeVisible();
+    expect(writeText).toHaveBeenCalledWith(expected);
+    fireEvent.click(copy);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Select and copy');
+    expect(link).toHaveValue(expected);
+  } finally {
+    if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+  }
 });
 
 it('shows report errors independently and lets operators retry to an empty report', async () => {

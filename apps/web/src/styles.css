@@ -139,6 +139,43 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
   .builder-inbox-list li { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 }
 .launch-analytics { min-width: 0; }
+.launch-analytics-heading, .launch-chart-heading, .launch-chart-dates {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px;
+}
+.launch-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 16px 0 0; }
+.launch-metrics > div, .launch-trends, .launch-top-campaigns, .launch-empty {
+  padding: clamp(10px, 2.5vw, 18px); border: 1px solid #eadbd1; border-radius: 12px; background: #fff8f1;
+}
+.launch-metrics > div:last-child { background: #fae9df; }
+.launch-metrics dt { color: #693e31; font-size: .875rem; font-weight: 600; }
+.launch-metrics dd {
+  margin: 4px 0 0; color: #842e19; font-size: clamp(1.05rem, 3.8vw, 2rem);
+  font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.launch-trends, .launch-top-campaigns, .launch-empty { margin-top: 16px; }
+.launch-analytics h4 { margin: 0; }
+.launch-trends h4 small, .launch-chart-heading span, .launch-chart-dates { color: #69564e; font-size: .75rem; }
+.launch-trends h4 small { margin-left: .5em; font-weight: 400; }
+.launch-chart { margin-top: 12px; }
+.launch-chart p { margin: 4px 0; font-size: .875rem; }
+.launch-chart-bars {
+  display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: clamp(1px, .4vw, 4px); height: 56px;
+  margin-top: 6px; border-bottom: 1px solid #aa8f80;
+  background: linear-gradient(to bottom, #eadbd1 1px, transparent 1px) 0 0 / 100% 50%;
+}
+.launch-chart-column { display: flex; align-items: end; }
+.launch-chart-column span { width: 100%; border-radius: 3px 3px 0 0; background: #b83c1e; }
+.launch-chart-signups .launch-chart-column span { background: #765147; }
+.launch-chart-dates { margin-top: 4px; }
+.launch-top-campaigns ol { display: grid; gap: 8px; margin: 8px 0 0; padding-left: 1.5rem; }
+.launch-top-campaigns li { overflow-wrap: anywhere; }
+.launch-top-campaigns li span { display: block; color: #69564e; font-size: .875rem; }
+.launch-campaign-link { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid #eadbd1; }
+.launch-campaign-link p { margin: 0; }
+.launch-campaign-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 10px; }
+.launch-campaign-link label { display: grid; min-width: 0; gap: 4px; font-size: .875rem; font-weight: 600; }
+.launch-campaign-link input { min-width: 0; padding: 8px; border: 1px solid #aa8f80; border-radius: 6px; font: inherit; }
+.launch-campaign-link button { justify-self: start; }
 .launch-analytics details { margin-top: 12px; }
 .launch-analytics summary { cursor: pointer; }
 .launch-analytics table { width: 100%; margin-top: 8px; border-collapse: collapse; }
