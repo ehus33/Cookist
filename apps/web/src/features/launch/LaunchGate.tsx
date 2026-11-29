@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import { LandingMascot } from '../auth/LandingMascot';
 import './launch.css';
 
 const launchDateTime = '2027-01-04T00:00:00-08:00';
@@ -37,7 +38,7 @@ export function LaunchGate({ children }: { children: ReactNode }) {
     </header>
     <section className="launch-content" aria-labelledby="launch-title">
       <p className="launch-label">Coming soon</p>
-      <h1 id="launch-title">Roolinx is<br />almost here.</h1>
+      <h1 id="launch-title">Roolinx is almost here.</h1>
       <p className="launch-date">Launching <time dateTime={launchDateTime}>January 4, 2027 at midnight Pacific Time</time>.</p>
       <dl className="launch-countdown" role="timer" aria-label="Time until launch">
         {countdown.map(({ label, value }) => <div key={label}>
@@ -46,5 +47,12 @@ export function LaunchGate({ children }: { children: ReactNode }) {
         </div>)}
       </dl>
     </section>
+    <div className="launch-art" aria-hidden="true">
+      <span className="launch-art-index">R/01</span>
+      <span className="launch-art-orbit" />
+      <span className="launch-art-orbit launch-art-orbit--cross" />
+      <LandingMascot />
+      <span className="launch-art-label">Flight test / 2027</span>
+    </div>
   </main>;
 }
