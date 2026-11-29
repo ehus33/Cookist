@@ -119,14 +119,36 @@ export function Authentication() {
   if (config.error) return <main className="auth-page"><h1>Roolinx unavailable</h1><p role="alert">{config.error}</p></main>;
   if (!manager) return <App />;
   if (loading) return <main className="auth-page"><p role="status">Checking your account...</p></main>;
-  if (!session) return <main className="auth-page">
-    <img src="/roolinx-mascot.svg" width={96} height={96} alt="Roolinx catgirl mascot" />
-    <h1>Welcome to Roolinx by Machi</h1>
-    <p>Sign in or create an account to continue.</p>
-    {error && <p role="alert">{error}</p>}
-    <button className="primary" type="button" onClick={() => void manager.signinRedirect().catch(cause => setError(errorMessage(cause)))}>
-      Sign in or sign up
-    </button>
+  if (!session) return <main className="auth-landing">
+    <header className="auth-wordmark">
+      <img src="/roolinx-mascot.svg" width={44} height={44} alt="Roolinx catgirl mascot" />
+      <div><strong>Roolinx</strong><span>By Machi</span></div>
+    </header>
+    <div className="auth-hero">
+      <div className="auth-intro">
+        <p className="auth-eyebrow">Cloud deployment workspace</p>
+        <h1>From draft <em>to deployed.</em></h1>
+        <p className="auth-lede">Configure, launch, and manage deployments in your AWS account from one workspace.</p>
+        {error && <p className="auth-signin-error" role="alert">{error}</p>}
+        <button className="auth-cta" type="button" onClick={() => void manager.signinRedirect().catch(cause => setError(errorMessage(cause)))}>
+          Sign in or sign up <span aria-hidden="true">&rarr;</span>
+        </button>
+      </div>
+      <div className="auth-flight" aria-hidden="true">
+        <span className="auth-flight-label">DEPLOYMENT PATH</span>
+        <svg viewBox="0 0 420 340" fill="none">
+          <ellipse cx="210" cy="170" rx="157" ry="62" transform="rotate(-32 210 170)" stroke="#a294e4" strokeOpacity=".6" />
+          <ellipse cx="210" cy="170" rx="173" ry="91" transform="rotate(-32 210 170)" stroke="#a294e4" strokeOpacity=".27" />
+          <circle cx="210" cy="170" r="115" stroke="#a294e4" strokeOpacity=".25" strokeDasharray="3 7" />
+          <circle cx="343" cy="86" r="6" fill="#d9caff" />
+          <circle cx="90" cy="259" r="4" fill="#a4ebdc" />
+          <path d="M296 233v14m-7-7h14M127 76v12m-6-6h12" stroke="#d9caff" strokeWidth="2" strokeLinecap="round" />
+          <rect x="162" y="122" width="96" height="96" rx="25" fill="#251c44" stroke="#bfa9fa" strokeWidth="2" />
+          <path d="m187 172 23-22 23 22m-23-21v39" stroke="#ebe0ff" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        <div className="auth-flight-steps"><span>01 Configure</span><span>02 Deploy</span><span>03 Manage</span></div>
+      </div>
+    </div>
   </main>;
   return <App authenticatedSession={session} onSignOut={() => void signOut()} authError={error} />;
 }

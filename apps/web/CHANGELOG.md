@@ -1,5 +1,11 @@
 # @cookist/web
 
+## 1.8.3
+
+### Patch Changes
+
+- Give the Roolinx sign-in screen a responsive landing page with a cloud deployment illustration.
+
 ## 1.8.2
 
 ### Patch Changes
