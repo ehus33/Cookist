@@ -84,7 +84,7 @@ export function SiteBilling({ session, siteId, contact = false, waitlist = false
       </button>
       {!canPurchase && <p>Your organization administrator must purchase these features.</p>}
     </>}
-    {siteId && <button type="button" disabled={pending || !canPurchase} onClick={() => void checkout(true)}>Manage this site's billing</button>}
+    {siteId && <button type="button" disabled={pending || !canPurchase} onClick={() => void checkout(true)}>Manage or cancel this site's subscription</button>}
     {link && <p><a href={link.url} rel="noreferrer">{link.portal ? 'Continue to site billing portal' : 'Continue to site checkout'}</a></p>}
     {error && <p role="alert">{error}</p>}
   </section>;

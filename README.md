@@ -1,10 +1,13 @@
-# Cookist
+# Roolinx by Machi
 
-Cookist is being refocused on deployments. The repository currently contains a
-neutral web and native workspace, a Go gateway, and a Kotlin authentication
+Roolinx is a cloud deployment workspace by Machi. The repository currently contains a
+web workspace, native placeholder shells, a Go gateway, and a Kotlin authentication
 service. An optional owner-default worker can create Terraform-managed sites,
 with configurable tenant roles and entitlement checks.
 It is disabled until explicitly configured.
+
+The web app uses an original [catgirl mascot](apps/web/public/roolinx-mascot.svg).
+Existing `Cookist` and `COOKIST_*` technical identifiers are retained for compatibility.
 
 The AWS demo uses the neutral workspace and experimental Cognito authentication.
 Keep it private; it is not configured for production use.
@@ -783,6 +786,44 @@ for recovery. Cognito's default email delivery has development-scale limits;
 production requires a reviewed email, MFA, and security configuration. AWS
 resources may incur charges.
 
+### Before enabling public signup or live billing
+
+Keep the demo private. The [in-app Privacy Policy and Terms of Service drafts](apps/web/src/features/legal/LegalFooter.tsx)
+are not approved for public use. Review them against actual data flows, retention, deletion, and
+billing practices. Confirm brand clearance for Roolinx and Machi in the intended
+markets before a public launch. After approval, publish stable public URLs for both
+notices and configure them in the
+[Cognito managed-login signup page](https://docs.aws.amazon.com/cognito-user-identity-pools/latest/APIReference/API_CreateTerms.html).
+Configure and verify any required acknowledgement and acceptance records separately;
+a link to a draft does not record acceptance.
+
+To enforce the 13+ account rule, use the [pre-sign-up trigger](services/core/cognito/pre-sign-up.mjs),
+not a browser-only control. Deploy it as a Node.js 22 or newer Lambda in the pool's
+region, with handler `pre-sign-up.handler`, and grant `cognito-idp.amazonaws.com`
+permission to invoke it scoped to the intended user pool ARN. Attach it as the pool's
+**Pre sign-up** trigger; do not overwrite an existing trigger without integrating its
+checks. Use an isolated pool with `birthdate` required and writable at signup so
+managed login prompts for it. Cognito does not let you change which attributes are
+required after creating the pool. Do not expose birth dates through application
+scopes or log trigger event payloads.
+
+Verify in the isolated pool that under-13 and missing or invalid dates are rejected,
+and a user turning 13 on the current UTC date can proceed to normal confirmation.
+Test both managed login and direct Cognito signup. The trigger checks self-reported
+dates only, does not retroactively check existing users, and rejects federated or
+admin-created signups that lack a valid date. Review whether a neutral age screen
+before collecting account details is needed under applicable children's privacy
+rules; the trigger alone does not address that collection.
+
+In Stripe sandbox, enable subscription cancellation in the default Customer Portal.
+From **Manage or cancel subscription** or **Manage or cancel this site's subscription**,
+open the portal for a disposable test subscription, cancel it, and verify that access
+changes at the configured effective date after Stripe webhooks. Repeat in live mode
+under a separate launch checklist before accepting customer payments. Deleting site
+resources is not a substitute for canceling a subscription.
+
+### Auth environment configuration
+
 Set `COOKIST_AUTH_MODE=cognito` for core and gateway, and configure
 `COOKIST_COGNITO_ISSUER` and `COOKIST_COGNITO_CLIENT_IDS` for core. Set
 `VITE_AUTH_MODE=cognito`, `VITE_COGNITO_ISSUER`, `VITE_COGNITO_CLIENT_ID`, and
@@ -804,6 +845,7 @@ short access-token lifetimes.
 ```powershell
 yarn test
 yarn build
+node --test .\services\core\cognito\pre-sign-up.test.mjs
 Push-Location services\gateway; go test ./...; Pop-Location
 .\scripts\gradle.ps1 -ProjectDir services\core test
 .\scripts\test-env.ps1

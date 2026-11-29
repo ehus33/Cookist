@@ -40,7 +40,7 @@ func proxyFor(raw string) (*httputil.ReverseProxy, *url.URL, error) {
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		log.Printf("upstream request failed: %v", err)
-		jsonError(w, 502, "upstream_unavailable", "A Cookist service is unavailable. Please try again.")
+		jsonError(w, 502, "upstream_unavailable", "A Roolinx service is unavailable. Please try again.")
 	}
 	return proxy, target, nil
 }
@@ -105,13 +105,13 @@ func newGateway(coreURL, webDist string, origins []string, deployments *deployme
 			res, requestErr := client.Do(req)
 			if requestErr != nil {
 				cancel()
-				jsonError(w, 503, "not_ready", "Cookist services are starting or unavailable.")
+				jsonError(w, 503, "not_ready", "Roolinx services are starting or unavailable.")
 				return
 			}
 			res.Body.Close()
 			cancel()
 			if res.StatusCode != 200 {
-				jsonError(w, 503, "not_ready", "A Cookist service is not ready.")
+				jsonError(w, 503, "not_ready", "A Roolinx service is not ready.")
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
@@ -222,7 +222,7 @@ func requireCognito(next http.Handler, coreURL string) (http.Handler, error) {
 		case http.StatusUnauthorized:
 			jsonError(w, 401, "unauthorized", "Sign in to continue.")
 		case http.StatusForbidden:
-			jsonError(w, 403, "forbidden", "This account cannot access Cookist.")
+			jsonError(w, 403, "forbidden", "This account cannot access Roolinx.")
 		default:
 			log.Printf("authentication service returned unexpected status %d", response.StatusCode)
 			jsonError(w, 503, "auth_unavailable", "Authentication is unavailable.")

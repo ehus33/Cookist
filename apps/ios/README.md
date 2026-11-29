@@ -1,4 +1,4 @@
-# Cookist for iOS
+# Roolinx for iOS
 
 Native SwiftUI app shell, iOS 17+, Xcode 15+. On macOS with [XcodeGen](https://github.com/yonaskolb/XcodeGen) installed:
 
@@ -11,4 +11,4 @@ open Cookist.xcodeproj
 Select an iPhone simulator and run the Cookist scheme.
 
 No signing team is necessary for simulator builds; set your own team for a physical device. Project and Info.plist are generated from `project.yml`. **Not compiled or run on Windows**; macOS/Xcode validation is required.
-The app currently provides a simple, neutral Cookist-branded shell. Existing local app data is not accessed or cleared.
+The app currently provides a Roolinx-branded shell. Existing local app data is not accessed or cleared.

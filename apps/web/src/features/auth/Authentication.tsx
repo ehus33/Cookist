@@ -116,10 +116,12 @@ export function Authentication() {
     } catch (cause) { setError(`Could not sign out: ${errorMessage(cause)}`); }
   }
 
-  if (config.error) return <main className="auth-page"><h1>Cookist unavailable</h1><p role="alert">{config.error}</p></main>;
+  if (config.error) return <main className="auth-page"><h1>Roolinx unavailable</h1><p role="alert">{config.error}</p></main>;
   if (!manager) return <App />;
   if (loading) return <main className="auth-page"><p role="status">Checking your account...</p></main>;
-  if (!session) return <main className="auth-page"><h1>Welcome to Cookist</h1>
+  if (!session) return <main className="auth-page">
+    <img src="/roolinx-mascot.svg" width={96} height={96} alt="Roolinx catgirl mascot" />
+    <h1>Welcome to Roolinx by Machi</h1>
     <p>Sign in or create an account to continue.</p>
     {error && <p role="alert">{error}</p>}
     <button className="primary" type="button" onClick={() => void manager.signinRedirect().catch(cause => setError(errorMessage(cause)))}>

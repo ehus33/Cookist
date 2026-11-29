@@ -12,6 +12,7 @@ button:disabled { cursor: not-allowed; opacity: .6; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #b83c1e; outline-offset: 2px; }
 .workspace, .auth-page { max-width: 760px; margin: 10vh auto; padding: 32px; }
 .workspace header { display: flex; justify-content: space-between; align-items: center; gap: 20px; }
+.workspace-brand { display: flex; align-items: center; gap: 12px; }
 .workspace h1 { margin: 0; }
 .workspace header p { margin: 4px 0 0; color: #64675c; }
 .workspace section { margin-top: 56px; padding: 24px; background: white; border-radius: 12px; }
@@ -66,6 +67,21 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .workspace button.secondary { background: #ebede7; color: #292b23; }
 .auth-page { max-width: 500px; display: grid; gap: 20px; }
 .auth-page h1, .auth-page p { margin: 0; }
+.legal-footer nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 24px; padding: 16px 32px 32px; }
+.legal-footer nav button { padding: 4px; border: 0; background: transparent; color: #70311f; text-decoration: underline; }
+.legal-dialog {
+  width: min(660px, calc(100% - 32px)); max-height: min(760px, calc(100dvh - 32px)); padding: 0;
+  border: 0; border-radius: 12px; color: inherit; background: white; box-shadow: 0 16px 48px #292b2333;
+}
+.legal-dialog[open] { display: flex; flex-direction: column; overflow: hidden; }
+.legal-dialog::backdrop { background: #292b2370; }
+.legal-dialog header {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px;
+  border-bottom: 1px solid #dfe1da;
+}
+.legal-dialog header h2 { margin: 0; font-size: 1.25rem; }
+.legal-dialog header button { padding: 6px 12px; border: 0; border-radius: 6px; background: #ebede7; color: inherit; }
+.legal-document { padding: 0 20px 12px; overflow: auto; overscroll-behavior: contain; line-height: 1.55; }
 .primary, .workspace button { padding: 10px 16px; border: 0; border-radius: 6px; color: white; background: #b83c1e; }
 .error, .auth-page [role="alert"] { color: #a52e16; }
 .workspace.has-page-builder { max-width: none; margin: 24px auto; padding: 16px; }

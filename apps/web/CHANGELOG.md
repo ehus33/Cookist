@@ -1,5 +1,18 @@
 # @cookist/web
 
+## 1.8.2
+
+### Patch Changes
+
+- Open the draft Privacy Policy and Terms of Service in an in-app dialog without leaving the current screen.
+
+## 1.8.1
+
+### Patch Changes
+
+- Make subscription cancellation easier to find and link to draft Privacy Policy and Terms of Service pages for the private test.
+- Rebrand the deployment workspace as Roolinx by Machi and introduce its catgirl mascot.
+
 ## 1.8.0
 
 ### Minor Changes

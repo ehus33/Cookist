@@ -16,10 +16,10 @@ private struct ContentView: View {
     var body: some View {
         VStack(spacing: 24) {
             VStack(spacing: 4) {
-                Text("Cookist")
+                Text("Roolinx")
                     .font(.largeTitle.bold())
                     .foregroundStyle(orange)
-                Text("A Machi service")
+                Text("By Machi")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
             }

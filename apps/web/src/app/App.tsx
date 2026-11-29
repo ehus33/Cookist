@@ -462,16 +462,19 @@ export function App({ authenticatedSession, onSignOut, authError }: {
 
   return <main className={`workspace${creating && template === 'builder' ? ' has-page-builder' : ''}`}>
     <header>
-      <div>
-        <h1>Cookist</h1>
-        <p>A Machi service</p>
+      <div className="workspace-brand">
+        <img src="/roolinx-mascot.svg" width={64} height={64} alt="Roolinx catgirl mascot" />
+        <div>
+          <h1>Roolinx</h1>
+          <p>By Machi</p>
+        </div>
       </div>
       {authenticatedSession && <button type="button" onClick={onSignOut}>Sign out</button>}
     </header>
     {authError && <p className="error" role="alert">{authError}</p>}
     <section className="deployments">
       <div className="section-heading">
-        <div><h2>Deployments</h2><p>Deploy a site to your AWS account.</p></div>
+        <div><h2>Deployments</h2><p>Create and manage deployments in your AWS account.</p></div>
         <button ref={newDeploymentButton} type="button" className="primary" disabled={!!authenticatedSession && !currentAccess?.canCreate}
           onClick={() => { setCreating(true); setEditingId(null); setBillingSiteId(''); setMessage(null); }}>
           <span aria-hidden="true">+</span> New deployment
@@ -508,7 +511,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         {billingPending ? 'Preparing billing...' : 'Subscribe with Stripe'}
       </button>}
       {currentAccess?.canManageBilling && <button type="button" disabled={billingPending} onClick={() => void startBilling(true)}>
-        Manage billing
+        Manage or cancel subscription
       </button>}
       {billingLink && currentAccess && <p>
         <a href={billingLink.url} rel="noreferrer">{billingLink.portal ? 'Continue to Stripe billing portal' : 'Continue to secure Stripe checkout'}</a>
@@ -600,7 +603,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         {usesProducts && <div className="storefront-fields">
           <label>Store name<input required maxLength={80} value={businessName} onChange={event => setBusinessName(event.target.value)} /></label>
           <p>Create a one-time Payment Link for each product in <a href="https://dashboard.stripe.com/payment_links" target="_blank" rel="noreferrer">your Stripe account</a>,
-            then paste it below. Sales go to that Stripe account, not to Cookist subscription billing.
+            then paste it below. Sales go to that Stripe account, not to Roolinx subscription billing.
             Match the displayed price to the link. Configure shipping, taxes, receipts and inventory limits in Stripe; fulfill orders and manage refunds there.
             Test links do not collect real money; use live links only when your seller account is ready.</p>
           {products.map((product, index) => <fieldset className="product-editor" key={product.id} disabled={submitting}>
@@ -659,7 +662,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         <p className="deployment-notice">Deploying creates a public static site on AWS S3 and CloudFront in the configured AWS account.
           Anyone with the site URL can access it; it is not Tailscale-private.
           AWS charges may apply until the resources are destroyed. Business listings are static lists; storefronts link to seller-owned Stripe checkout.
-          Cookist does not store card details or process storefront orders.</p>
+          Roolinx does not store card details or process storefront orders.</p>
         {currentAccess?.billingModel === 'site-features' && authenticatedSession && <SiteBilling
           key={`${authenticatedSession.actorId}-${editingId ?? 'new'}`}
           session={authenticatedSession} siteId={editingId ?? billingSiteId}

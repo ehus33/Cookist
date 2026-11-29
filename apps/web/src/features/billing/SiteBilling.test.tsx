@@ -25,7 +25,7 @@ it('bundles forms once, excludes client prices and retains checkout after reserv
   expect(api).toHaveBeenCalledWith('/api/billing/site', session, {
     method: 'POST', body: { siteId, contact: true, waitlist: true, catalog: true, portal: false },
   });
-  expect(screen.getByRole('button', { name: "Manage this site's billing" })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: "Manage or cancel this site's subscription" })).toBeInTheDocument();
 });
 
 it('discards checkout links for a changed feature selection and reports untrusted URLs', async () => {
@@ -53,10 +53,17 @@ it('does not expose a late billing response after switching accounts', async () 
 });
 
 it('lists billing accounts for recovery and cancellation after resource cleanup', async () => {
-  vi.spyOn(apiModule, 'api').mockResolvedValue([{ siteId, monthlyCents: 1400, contact: true, waitlist: false, catalog: false }]);
+  const portalURL = 'https://billing.stripe.com/p/session/site';
+  const api = vi.spyOn(apiModule, 'api')
+    .mockResolvedValueOnce([{ siteId, monthlyCents: 1400, contact: true, waitlist: false, catalog: false }])
+    .mockResolvedValueOnce({ siteId, url: portalURL });
   const resume = vi.fn();
   render(<SiteBillingAccounts session={session} onResume={resume} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Resume this billing site' }));
   expect(resume).toHaveBeenCalledWith(siteId);
-  expect(screen.getByRole('button', { name: "Manage this site's billing" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: "Manage or cancel this site's subscription" }));
+  expect(await screen.findByRole('link', { name: 'Continue to site billing portal' })).toHaveAttribute('href', portalURL);
+  expect(api).toHaveBeenLastCalledWith('/api/billing/site', session, {
+    method: 'POST', body: { siteId, contact: false, waitlist: false, catalog: false, portal: true },
+  });
 });

@@ -59,13 +59,13 @@ private fun CookistShell() {
             verticalArrangement = Arrangement.Center
         ) {
             Text(
-                text = "Cookist",
+                text = "Roolinx",
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
                 color = CookistOrange
             )
             Text(
-                text = "A Machi service",
+                text = "By Machi",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -84,14 +84,14 @@ it('opens the customer portal and rejects unexpected billing URLs', async () => 
     return [];
   });
   render(<App authenticatedSession={session} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Manage billing' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Manage or cancel subscription' }));
   expect(await screen.findByRole('link', { name: 'Continue to Stripe billing portal' })).toHaveAttribute('href', 'https://billing.stripe.com/p/session/test');
   api.mockImplementation(async (path) => {
     if (path === '/api/deployment-access') return access;
     if (path === '/api/billing/portal') return { url: 'https://billing.stripe.com.attacker.example/steal' };
     return [];
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Manage billing' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Manage or cancel subscription' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('invalid Stripe URL');
   expect(screen.queryByRole('link', { name: 'Continue to Stripe billing portal' })).not.toBeInTheDocument();
 });
