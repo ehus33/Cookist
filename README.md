@@ -788,14 +788,14 @@ resources may incur charges.
 
 ### Before enabling public signup or live billing
 
-Keep the demo private. The [in-app Privacy Policy and Terms of Service drafts](apps/web/src/features/legal/LegalFooter.tsx)
-are not approved for public use. Review them against actual data flows, retention, deletion, and
-billing practices. Confirm brand clearance for Roolinx and Machi in the intended
-markets before a public launch. After approval, publish stable public URLs for both
+Keep the demo private. Before public launch, confirm the
+[in-app Privacy Policy and Terms of Service](apps/web/src/features/legal/LegalFooter.tsx)
+reflect actual data flows, retention, deletion, and billing practices. Confirm brand
+clearance for Roolinx and Machi in the intended markets. Publish stable public URLs for both
 notices and configure them in the
 [Cognito managed-login signup page](https://docs.aws.amazon.com/cognito-user-identity-pools/latest/APIReference/API_CreateTerms.html).
 Configure and verify any required acknowledgement and acceptance records separately;
-a link to a draft does not record acceptance.
+a link to a notice does not record acceptance.
 
 To enforce the 13+ account rule, use the [pre-sign-up trigger](services/core/cognito/pre-sign-up.mjs),
 not a browser-only control. Deploy it as a Node.js 22 or newer Lambda in the pool's
@@ -838,6 +838,18 @@ Set `COOKIST_AUTH_MODE=cognito` for core and gateway, and configure
 configuration, not secrets. Compose derives the web build's mode and issuer
 from the core settings; rebuild the gateway image after changes. Use HTTPS
 or localhost.
+
+Until January 4, 2027 at midnight Pacific Time (08:00 UTC), the web app shows
+only the launch countdown. It reveals the app automatically at launch. This
+uses the browser clock and is not a backend access control.
+CI checks that the web, Android, and iOS launch timestamps agree
+(`node scripts/check-launch-parity.mjs`), runs Android unit tests and a debug
+build, and builds iOS for the simulator without signing.
+
+The signed-out landing page uses an original, articulated SVG mascot that
+tumbles as visitors scroll through a pinned deployment scene. Browsers without
+scroll-driven CSS animations, and visitors who prefer reduced motion, get the
+same walkthrough without the scroll effects. No WebGL or external assets are needed.
 
 In Cognito mode, the gateway validates access through core before forwarding
 API requests. Direct access to core must remain private. Health and application

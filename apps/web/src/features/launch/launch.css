@@ -1,0 +1,28 @@
+.launch-page {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 100svh;
+  padding: clamp(18px, 5vw, 72px);
+  color: #242135;
+  background: radial-gradient(ellipse at 86% 27%, #e0d1fc 0%, transparent 52%), #f9f8f4;
+}
+.launch-brand { display: flex; align-items: center; gap: 10px; }
+.launch-brand strong { font-size: 1.45rem; letter-spacing: -.05em; }
+.launch-brand span { border-left: 1px solid #a69ab8; padding-left: 10px; color: #55486c; font-size: .75rem; }
+.launch-content { align-self: center; padding-block: 36px; }
+.launch-label, .launch-countdown dt {
+  color: #534174; font-size: .72rem; font-weight: 700;
+  letter-spacing: .12em; text-transform: uppercase;
+}
+.launch-content h1 {
+  margin: 0; font-size: clamp(3.35rem, 11vw, 10rem);
+  font-weight: 750; line-height: .96; letter-spacing: -.075em;
+}
+.launch-date { margin-block: 22px 0; color: #55486c; line-height: 1.5; }
+.launch-countdown {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(8px, 3vw, 32px); width: min(100%, 620px);
+  margin: clamp(32px, 6vw, 72px) 0 0; padding-top: 16px; border-top: 1px solid #b1a3c4;
+}
+.launch-countdown div { display: flex; flex-direction: column-reverse; gap: 6px; }
+.launch-countdown dd { margin: 0; font-size: clamp(1.75rem, 6vw, 4.5rem); font-variant-numeric: tabular-nums; line-height: 1; }

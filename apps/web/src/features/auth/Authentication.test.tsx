@@ -80,6 +80,17 @@ describe('Cognito authentication', () => {
     expect(mocks.api).toHaveBeenCalledWith('/api/me', expect.objectContaining({ token: 'access-token' }));
   });
 
+  it('lets visitors explore deployment stages without starting authentication', async () => {
+    render(<Authentication />);
+    const deploy = await screen.findByRole('button', { name: 'Deploy' });
+    expect(screen.getByRole('heading', { name: 'Start with the plan.' })).toBeVisible();
+    fireEvent.click(deploy);
+    expect(deploy).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Configure' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('heading', { name: 'Send it to the cloud.' })).toBeVisible();
+    expect(mocks.signinRedirect).not.toHaveBeenCalled();
+  });
+
   it('screens out underage applicants before collecting or sending account details', async () => {
     vi.stubEnv('VITE_COGNITO_SIGNUP_ENABLED', 'true');
     const fetch = vi.fn();
@@ -91,6 +102,14 @@ describe('Cognito authentication', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('not eligible');
     expect(screen.queryByLabelText('Email', { exact: true })).not.toBeInTheDocument();
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('uses the existing age gate when a visitor starts from the end of the walkthrough', async () => {
+    vi.stubEnv('VITE_COGNITO_SIGNUP_ENABLED', 'true');
+    render(<Authentication />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Get started' }));
+    expect(screen.getByLabelText('Birth date')).toBeVisible();
+    expect(mocks.signinRedirect).not.toHaveBeenCalled();
   });
 
   it('uses temporary Cognito validation data, verifies the code and returns to the existing sign-in flow', async () => {
