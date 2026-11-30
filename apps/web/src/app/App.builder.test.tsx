@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from './App';
 import * as apiModule from '../shared/api';
@@ -71,19 +71,25 @@ it('sends the designed element order and settings through the existing authorize
   render(<App authenticatedSession={session} />);
   await waitFor(() => expect(screen.getByRole('button', { name: 'New deployment' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'New deployment' }));
+  const checklist = within(screen.getByRole('region', { name: 'Publish checklist' }));
+  expect(checklist.getByText('This template publishes an empty page.', { exact: false })).toBeVisible();
   fireEvent.click(screen.getByRole('radio', { name: /Visual builder/ }));
   fireEvent.change(screen.getByLabelText('Deployment name'), { target: { value: 'My page' } });
   fireEvent.click(screen.getByRole('button', { name: 'Deploy site' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Add between 1 and 40 elements');
   fireEvent.click(screen.getByRole('button', { name: 'Add Heading' }));
+  expect(checklist.getByText(/Replace starter text in element 1/)).toBeVisible();
   fireEvent.change(screen.getByLabelText('Element text'), { target: { value: 'Welcome home' } });
+  expect(checklist.queryByText(/Replace starter text/)).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Alignment'), { target: { value: 'center' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add Button' }));
   fireEvent.change(screen.getByLabelText('Element text'), { target: { value: 'Visit us' } });
   fireEvent.change(screen.getByLabelText('Button URL'), { target: { value: 'javascript:alert(1)' } });
+  expect(checklist.getByText(/Missing or invalid: Element 2 button link/)).toBeVisible();
   fireEvent.submit(screen.getByRole('button', { name: 'Deploy site' }).closest('form')!);
   expect(await screen.findByRole('alert')).toHaveTextContent('Element 2 needs a complete HTTPS URL');
   fireEvent.change(screen.getByLabelText('Button URL'), { target: { value: 'https://example.com' } });
+  expect(checklist.getByText(/Link formats look valid/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Place beside previous' }));
   fireEvent.click(screen.getByRole('button', { name: 'Deploy site' }));
   await waitFor(() => expect(api).toHaveBeenCalledWith('/api/deployments', session, expect.objectContaining({
@@ -157,7 +163,15 @@ it('loads an existing builder site and publishes changes through PATCH without c
   render(<App authenticatedSession={session} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Edit Startup' }));
   expect(await screen.findByText('Edit existing site')).toBeInTheDocument();
+  const checklist = within(screen.getByRole('region', { name: 'Publish checklist' }));
+  expect(checklist.getByText(/Page title: Startup/)).toBeVisible();
   expect(screen.getByLabelText('AWS region')).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Add Waitlist form' }));
+  expect(checklist.getByText(/submit a test entry on the public page/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Element text'), { target: { value: '' } });
+  expect(checklist.getByText(/Add a title to the form in element 2/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Delete element' }));
+  expect(checklist.getByText(/No contact or waitlist forms/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Edit element 1' }));
   fireEvent.change(screen.getByLabelText('Element text'), { target: { value: 'Updated' } });
   fireEvent.click(screen.getByRole('button', { name: 'Publish changes' }));

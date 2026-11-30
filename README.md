@@ -314,6 +314,13 @@ change its content, alignment, and size in Element settings. Duplicate or delete
 elements, undo/redo changes, and use **Phone preview** or **Preview page** before
 deploying. Links and checkout buttons do not navigate while editing or previewing.
 
+Every new deployment and existing-site update shows a **Publish checklist**.
+It flags default builder copy and invalid link formats, shows the generated
+page title, and points out test Stripe links and forms that need a live check.
+It does not contact link destinations, send form submissions, or add publish
+requirements. Custom search descriptions and social preview images are not
+currently configurable.
+
 Up to 40 elements are supported, including one product catalog using the same
 seller-owned Stripe checkout configuration as Storefront. Images require an HTTPS
 URL and alternative text; use media you own or have permission to publish.

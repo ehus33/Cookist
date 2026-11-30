@@ -63,6 +63,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .site-preview-note { color: #64675c; font-size: .875rem; line-height: 1.5; }
 .site-style-label { text-transform: capitalize; }
 .deployment-notice { padding: 12px; border-radius: 6px; background: #f7f4e9; color: #504b37; line-height: 1.5; }
+.publish-checklist { display: grid; gap: 8px; padding: 16px; border-radius: 8px; background: #f7f4e9; color: #504b37; line-height: 1.5; }
+.publish-checklist h4, .publish-checklist p, .publish-checklist ul { margin: 0; }
+.publish-checklist ul { display: grid; gap: 6px; padding-inline-start: 22px; overflow-wrap: anywhere; }
 .form-actions { display: flex; gap: 12px; }
 .workspace button.secondary { background: #ebede7; color: #292b23; }
 .auth-page { max-width: 500px; display: grid; gap: 20px; }
