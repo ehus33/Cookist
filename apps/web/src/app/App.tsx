@@ -6,6 +6,7 @@ import { SiteEditor } from '../features/builder/SiteEditor';
 import { LaunchAnalytics } from '../features/builder/LaunchAnalytics';
 import { LaunchSubmissions } from '../features/builder/LaunchSubmissions';
 import { WaitlistEmail } from '../features/builder/WaitlistEmail';
+import { isPaymentLink, PublishChecklist } from '../features/builder/PublishChecklist';
 import { deploymentLaunchPath, launchDeploymentId } from '../shared/launchRoute';
 import { blockError, isPageBlock } from '../features/builder/pageBlocks';
 import type { PageBlock } from '../features/builder/pageBlocks';
@@ -24,9 +25,6 @@ function productPriceCents(price: string): number | null {
   const [dollars, cents = ''] = price.split('.');
   const value = Number(dollars) * 100 + Number(cents.padEnd(2, '0'));
   return value >= 1 && value <= 99999999 ? value : null;
-}
-function isPaymentLink(link: string): boolean {
-  return /^https:\/\/buy\.stripe\.com\/(?:test_)?[A-Za-z0-9]+$/.test(link) && link.length <= 200;
 }
 type SiteStyle = 'classic' | 'modern' | 'warm' | 'bold';
 const siteStyles: { id: SiteStyle; name: string; description: string }[] = [
@@ -639,6 +637,12 @@ export function App({ authenticatedSession, onSignOut, authError }: {
           waitlist={template === 'builder' && blocks.some(block => block.type === 'waitlist')}
           catalog={usesProducts} canPurchase={currentAccess.role === 'customer_admin'}
           onSiteId={setBillingSiteId} />}
+        <PublishChecklist pageTitle={template === 'business' || template === 'storefront' ? businessName : name}
+          blocks={template === 'builder' ? blocks : []}
+          paymentLinks={usesProducts ? products.map(product => product.paymentLink.trim()) : []}
+          emptyContent={template === 'blank' ? 'This template publishes an empty page.'
+            : template === 'business' && !previewItems.length ? 'Add items if you want visitors to see a list of offerings.'
+              : template === 'builder' && !blocks.length ? 'Add at least one element.' : ''} />
         <div className="form-actions"><button className="primary" type="submit" disabled={submitting || draftBusy || !authenticatedSession}>{submitting ? 'Starting...' : editingId ? 'Publish changes' : 'Deploy site'}</button>
           <button type="button" className="secondary" disabled={submitting} onClick={() => { setCreating(false); setMessage(null); newDeploymentButton.current?.focus(); }}>Cancel</button></div>
         {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}

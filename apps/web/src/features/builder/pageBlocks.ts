@@ -22,10 +22,15 @@ export const blockTypes: { type: BlockType; label: string }[] = [
   { type: 'waitlist', label: 'Waitlist form' },
 ];
 
+export const starterCopy: Partial<Record<BlockType, string>> = {
+  heading: 'Your next big idea',
+  text: 'Tell your customers what makes you different.',
+};
+
 export function newBlock(type: BlockType): PageBlock {
   return {
-    id: crypto.randomUUID(), type, text: type === 'contact' ? 'Contact us' : type === 'waitlist' ? 'Join our waitlist' : type === 'heading' ? 'Your next big idea' : type === 'text'
-      ? 'Tell your customers what makes you different.' : type === 'button' ? 'Learn more' : '',
+    id: crypto.randomUUID(), type, text: starterCopy[type] ?? (type === 'contact' ? 'Contact us'
+      : type === 'waitlist' ? 'Join our waitlist' : type === 'button' ? 'Learn more' : ''),
     url: '', alt: '', align: 'left', size: 'medium',
   };
 }
