@@ -1,0 +1,33 @@
+{
+	admin off
+	email hello@trymachi.com
+}
+
+{$ROOLINX_EDGE_SITE:trymachi.com} {
+	bind {$ROOLINX_EDGE_BIND:0.0.0.0}
+
+	header {
+		-X-Powered-By
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+
+	@stripe path /api/billing/webhook
+	handle @stripe {
+		@notPost not method POST
+		header @notPost Allow POST
+		respond @notPost 405
+
+		@withQuery expression `{http.request.uri.query} != ""`
+		respond @withQuery 404
+
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy 127.0.0.1:18083
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:18083
+	}
+}

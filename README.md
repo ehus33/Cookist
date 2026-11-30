@@ -9,21 +9,19 @@ It is disabled until explicitly configured.
 The web app uses an original [catgirl mascot](apps/web/public/roolinx-mascot.svg).
 Existing `Cookist` and `COOKIST_*` technical identifiers are retained for compatibility.
 
-The AWS demo uses the neutral workspace and experimental Cognito authentication.
-Keep it private; it is not configured for production use.
-
-The private hosted test now runs the deployment gateway and core together on
-the existing EC2 worker, behind the Lightsail/Tailscale reverse proxy.
+The hosted prelaunch site at `https://trymachi.com` is publicly reachable over
+HTTPS. It runs the deployment gateway and core together on the existing EC2
+worker, behind the [Caddy edge](deploy/edge/Caddyfile). Cognito still protects
+workspace access; the public countdown and waitlist do not require a tailnet.
 The gateway uses short-lived EC2 instance-role credentials with the scoped
 test-site policy, not administrator SSO credentials or stored access keys.
 The currently hosted build uses operator-only access and the four-site cap
 below. Encrypted EBS and daily encrypted snapshots protect the state volume.
 The hosted gateway's `ALLOWED_ORIGINS` must include `https://trymachi.com`;
 otherwise browser deployment submissions are rejected even when listing works.
-The website remains Tailscale-private and can be used from a phone connected
-to the same tailnet. Native apps remain placeholder shells.
+Native apps remain placeholder shells.
 
-This is still a private test configuration, not a production launch.
+This is a prelaunch configuration, not a production workspace launch.
 Persistent CloudTrail/data-event logging and CloudWatch monitoring are not
 configured; complete the logging and monitoring requirements below before
 real-user or production use. Site provisioning must be tested separately:
@@ -502,13 +500,11 @@ by installing this code.
    permission polling displays access only after a verified webhook refreshes
    authoritative Stripe state. Owner and explicit local access remain exempt.
 
-**Private hosting caveat:** the existing Tailscale-private site cannot receive
-Stripe's public webhook delivery. Live billing is not ready until a separately
-authorized, public HTTPS ingress forwards **only POST `/api/billing/webhook`**
-to the gateway, preserving the raw body and `Stripe-Signature`, with a 1 MB body
-limit. Do not expose the whole private app or use a local-bypass gateway. For
-development, use Stripe CLI forwarding to a private/loopback test gateway and
-the CLI's own signing secret. No public ingress is created by this integration.
+**Webhook ingress:** Stripe requires a public HTTPS endpoint. Forward only
+**POST `/api/billing/webhook`** to the gateway on that path, preserving the raw
+body and `Stripe-Signature`, with a 1 MB body limit. Do not use a local-bypass
+gateway for public hosting. For development, use Stripe CLI forwarding to a
+private/loopback test gateway and the CLI's own signing secret.
 
 Customer/checkout mappings and entitlement records are stored privately under
 `<deployment-state>/.billing/<test|live>` in the durable deployment volume.
@@ -535,9 +531,9 @@ mode, configure separate live keys, price, webhook endpoint/signing secret and
 `COOKIST_STRIPE_MODE=live`. This repository does not supply those credentials,
 create a Stripe account, configure public ingress or deploy the integration.
 
-#### Current hosted webhook ingress
+#### Legacy hosted webhook ingress (Tailscale)
 
-The existing Lightsail proxy now has a manually configured, public HTTPS
+The Lightsail proxy previously served Stripe through this public HTTPS
 webhook-only entrance:
 
 ```text
@@ -550,14 +546,14 @@ Tailscale Funnel on port 8443 forwards to an Nginx listener bound only to
 other methods on the webhook path return 405. Nginx preserves the request body
 and Stripe signature header, rejects bodies larger than 1 MiB, and rate-limits
 the ingress to 10 requests/second with a burst of 20. No AWS firewall ports or
-new AWS resources were added. The existing application stays private on port
-443; port 8443 avoids replacing its HTTPS listener.
+new AWS resources were added for that setup. Port 8443 avoided replacing the
+proxy's private HTTPS listener on port 443.
 
 Funnel permission is restricted to `tag:cookist-webhook`, assigned only to the
 Lightsail proxy. The owner's existing SSH access and other network grants were
 preserved. Funnel is beta and subject to bandwidth limits; monitor Stripe's
-delivery retries. Nginx and Tailscale are enabled services, and the Funnel
-configuration is persistent.
+delivery retries. The legacy Nginx and Tailscale services were left in place, but
+the public Funnel on port 8443 was disabled after the cutover.
 
 The existing worker now runs `cookist-gateway:startup-4407cc45239e`, with image ID
 `sha256:1ef6a7433920aa4f8e7aef0ec6aeeb83fade8d9672c66c1f89e9d280b3e73c1f`.
@@ -642,13 +638,43 @@ back, stop or finish all active deployment/billing work; restore both backups
 and the previous container without deleting the shared deployment-state volume.
 This rollout is manual: later merges do not update the running image.
 
-To disable only this public entrance on the Lightsail proxy:
+The cutover disabled only this public entrance on the Lightsail proxy:
 
 ```sh
 sudo tailscale funnel --https=8443 off
 ```
 
-This leaves the private application and deployment state unchanged.
+This left other Tailscale configuration and deployment state unchanged. If
+rollback requires restoring the former Stripe route, first confirm the legacy
+Nginx upstream works, then re-enable only this Funnel with
+`sudo tailscale funnel --bg --https=8443 http://127.0.0.1:18084`. Verify a
+signed sandbox delivery before relying on the restored route.
+
+#### Current public HTTPS ingress
+
+The [Caddy edge configuration](deploy/edge/Caddyfile) terminates HTTPS on
+`trymachi.com` and proxies to the existing worker on `127.0.0.1:18083`.
+It does not replace Cognito or Stripe signature verification. Keep the worker
+port private; only the edge needs inbound TCP 80 and 443 for HTTPS and
+certificate renewal. Pin the Caddy image by digest and persist its `/data`
+directory for certificates and account keys. Do not expose its admin interface.
+
+The Glaucous Zipline sandbox destination now uses
+`https://trymachi.com/api/billing/webhook`. Stripe recorded HTTP 204 for a
+signed `invoice.paid` redelivery through the public edge. This verifies sandbox
+delivery only; live payments are not enabled.
+
+Stage and verify the edge before replacing the apex `A` record at the DNS
+provider with a stable public address. Preserve mail and verification records.
+Before retiring Funnel, update the existing Stripe endpoint (in the matching
+test or live mode) to `https://trymachi.com/api/billing/webhook`. Keep its event
+subscriptions and signing secret, and verify a successful Stripe delivery.
+Do not treat an unsigned probe as proof of delivery.
+
+Verify the countdown, assets, waitlist origin checks, and protected API
+responses from outside the tailnet. Keep the previous ingress available until
+DNS has propagated and Stripe delivery is confirmed. Use AWS Systems Manager
+for worker administration.
 
 Select a commercial AWS Region for the S3 bucket. The list is not filtered by
 account: some regions require opting in before use. CloudFront is global.
