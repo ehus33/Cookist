@@ -147,8 +147,9 @@ func TestGeneratedLeadFormsUseConfiguredPublicEndpoint(t *testing.T) {
 		!strings.Contains(page, `method="post"`) || !strings.Contains(page, "&lt;Contact&gt;") || !strings.Contains(page, `name="consent"`) {
 		t.Fatal("Missing safe working form output")
 	}
-	if strings.Contains(page, launchViewSuffix) {
-		t.Fatal("Contact-only sites should not collect launch analytics")
+	if !strings.Contains(page, `data-endpoint="https://portal.example/forms/`+strings.Repeat("c", 32)+launchViewSuffix+`"`) ||
+		!strings.Contains(page, `name="launch_campaign"`) {
+		t.Fatal("Contact-only page did not render campaign tracking")
 	}
 	req.FormOrigin = ""
 	if _, err := terraformVariables(req, "123456789012", strings.Repeat("c", 32)); err == nil {
@@ -156,7 +157,7 @@ func TestGeneratedLeadFormsUseConfiguredPublicEndpoint(t *testing.T) {
 	}
 }
 
-func TestLaunchAnalyticsCountsPublishedViewsAndSavedWaitlistSignups(t *testing.T) {
+func TestLaunchAnalyticsCountsPublishedViewsAndSavedLeadSubmissions(t *testing.T) {
 	w, core := testWorker(t)
 	d := leadFixture(t, w)
 	gateway, err := newGateway(core.URL, t.TempDir(), nil, w)
@@ -200,10 +201,16 @@ func TestLaunchAnalyticsCountsPublishedViewsAndSavedWaitlistSignups(t *testing.T
 	if rec := sendLead(w, d, "waitlist", d.URL, values); rec.Code != 201 {
 		t.Fatalf("waitlist failed: %d %s", rec.Code, rec.Body)
 	}
-	values.Del("launch_campaign")
+	if rec := sendLead(w, d, "contact", d.URL, values); rec.Code != 400 {
+		t.Fatalf("contact accepted without a message: %d", rec.Code)
+	}
 	values.Set("message", "Contact me")
 	if rec := sendLead(w, d, "contact", d.URL, values); rec.Code != 201 {
 		t.Fatalf("contact failed: %d %s", rec.Code, rec.Body)
+	}
+	values.Del("launch_campaign")
+	if rec := sendLead(w, d, "contact", d.URL, values); rec.Code != 201 {
+		t.Fatalf("untagged contact failed: %d %s", rec.Code, rec.Body)
 	}
 	apiPath := "/api/deployments/" + d.ID + "/submissions/analytics"
 	r := httptest.NewRequest("GET", apiPath, nil)
@@ -229,12 +236,32 @@ func TestLaunchAnalyticsCountsPublishedViewsAndSavedWaitlistSignups(t *testing.T
 		tag := day["newsletter/launch"]
 		tagged.Views += tag.Views
 		tagged.Signups += tag.Signups
+		tagged.Contacts += tag.Contacts
 		untagged.Views += day["/"].Views
 		untagged.Signups += day["/"].Signups
+		untagged.Contacts += day["/"].Contacts
 	}
-	if tagged != (launchCounts{Views: 1, Signups: 1}) || untagged != (launchCounts{Views: 1}) ||
+	if tagged != (launchCounts{Views: 1, Signups: 1, Contacts: 1}) || untagged != (launchCounts{Views: 1, Contacts: 1}) ||
 		strings.Contains(rec.Body.String(), "example") {
 		t.Fatalf("unexpected analytics: %s", rec.Body)
+	}
+}
+
+func TestContactOnlyPageTracksCampaignViews(t *testing.T) {
+	w, _ := testWorker(t)
+	d := leadFixture(t, w)
+	design := deploymentRequest{Name: d.Name, Region: d.Region, Template: "builder", FormOrigin: "https://portal.example",
+		Blocks: []pageBlock{{ID: "contact", Type: "contact", Text: "Get in touch", Align: "left", Size: "medium"}}}
+	if err := saveBuilderDesign(filepath.Join(w.root, d.ID), design); err != nil {
+		t.Fatal(err)
+	}
+	path := "/forms/" + d.ID + "/analytics/view"
+	r := httptest.NewRequest("POST", path, strings.NewReader("newsletter/launch"))
+	r.Header.Set("Origin", d.URL)
+	rec := httptest.NewRecorder()
+	w.receiveLaunchView(rec, r)
+	if rec.Code != 204 {
+		t.Fatalf("contact-only view: %d %s", rec.Code, rec.Body)
 	}
 }
 

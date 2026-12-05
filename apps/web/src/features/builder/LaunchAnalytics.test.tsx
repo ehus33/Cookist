@@ -10,7 +10,7 @@ it('shows daily and campaign conversion for the reporting window', async () => {
   vi.spyOn(apiModule, 'api').mockResolvedValue({
     today: '2026-08-15',
     days: {
-      '2026-08-15': { 'newsletter/launch': { views: 4, signups: 1, clicks: 7 }, '/': { views: 0, signups: 1 } },
+      '2026-08-15': { 'newsletter/launch': { views: 4, signups: 1, clicks: 7, contacts: 3 }, '/': { views: 0, signups: 1 } },
       '2026-08-14': { 'newsletter/launch': { views: 1, signups: 0 } },
       '2026-07-16': { 'newsletter/launch': { views: 20, signups: 0 } },
     },
@@ -20,16 +20,26 @@ it('shows daily and campaign conversion for the reporting window', async () => {
   await screen.findByRole('heading', { name: /Daily trends/ });
   expect(screen.getByText('Scale: 0–4')).toBeVisible();
   expect(screen.getByText('Scale: 0–2')).toBeVisible();
-  expect(screen.getByText('7 redirect clicks · 1 signup · 5 views · 20.0% conversion')).toBeVisible();
+  expect(screen.getByText('7 redirect clicks · 3 contact submissions · 1 signup · 5 views · 20.0% waitlist conversion')).toBeVisible();
   fireEvent.click(screen.getByText('Campaign breakdown'));
   const campaign = screen.getByRole('rowheader', { name: 'newsletter / launch' }).closest('tr')!;
-  expect(within(campaign).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['7', '5', '1', '20.0%']);
+  expect(within(campaign).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['7', '5', '3', '1', '20.0%']);
   const untagged = screen.getByRole('rowheader', { name: 'Untagged' }).closest('tr')!;
-  expect(within(untagged).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['0', '0', '1', '—']);
+  expect(within(untagged).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['0', '0', '0', '1', '—']);
   expect(screen.getByText('40.0%')).toBeInTheDocument();
   fireEvent.click(screen.getByText('Daily activity'));
   expect(screen.getByRole('rowheader', { name: '2026-07-17' })).toBeInTheDocument();
   expect(screen.queryByRole('rowheader', { name: '2026-07-16' })).not.toBeInTheDocument();
+});
+
+it('shows contact-only activity without treating an inquiry as a waitlist signup', async () => {
+  vi.spyOn(apiModule, 'api').mockResolvedValue({
+    today: '2026-08-15',
+    days: { '2026-08-15': { 'partner/launch': { views: 0, signups: 0, contacts: 1 } } },
+  });
+  render(<LaunchAnalytics deploymentId="site" session={session} />);
+  expect(await screen.findByText('0 redirect clicks · 1 contact submission · 0 signups · 0 views · — waitlist conversion')).toBeVisible();
+  expect(screen.queryByText(/No launch analytics recorded/)).not.toBeInTheDocument();
 });
 
 it('builds a tagged link from the published URL and leaves it selectable if clipboard access fails', async () => {

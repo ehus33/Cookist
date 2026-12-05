@@ -17,9 +17,10 @@ const analyticsDays = 30
 const launchViewSuffix = "/analytics/view"
 
 type launchCounts struct {
-	Views   int `json:"views"`
-	Signups int `json:"signups"`
-	Clicks  int `json:"clicks,omitempty"`
+	Views    int `json:"views"`
+	Signups  int `json:"signups"`
+	Clicks   int `json:"clicks,omitempty"`
+	Contacts int `json:"contacts,omitempty"`
 }
 
 type launchAnalytics map[string]map[string]launchCounts
@@ -30,6 +31,7 @@ const (
 	launchView launchEvent = iota
 	launchSignup
 	launchClick
+	launchContact
 )
 
 var campaignLabel = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$`)
@@ -90,6 +92,8 @@ func recordLaunchEvent(dir, key string, now time.Time, event launchEvent) error 
 		counts.Views++
 	case launchClick:
 		counts.Clicks++
+	case launchContact:
+		counts.Contacts++
 	}
 	day[key] = counts
 	data, err := json.Marshal(result)
@@ -143,7 +147,7 @@ func (w *deploymentWorker) receiveLaunchView(rw http.ResponseWriter, r *http.Req
 	}
 	designData, err := os.ReadFile(filepath.Join(dir, "design.json"))
 	if errors.Is(err, os.ErrNotExist) {
-		jsonError(rw, 404, "not_found", "Waitlist analytics are not available for this site.")
+		jsonError(rw, 404, "not_found", "Form analytics are not available for this site.")
 		return
 	}
 	if err != nil {
@@ -155,8 +159,8 @@ func (w *deploymentWorker) receiveLaunchView(rw http.ResponseWriter, r *http.Req
 		w.formStorageError(rw, err)
 		return
 	}
-	if !hasWaitlist(design.Blocks) {
-		jsonError(rw, 404, "not_found", "Waitlist analytics are not available for this site.")
+	if !hasLeadForm(design.Blocks) {
+		jsonError(rw, 404, "not_found", "Form analytics are not available for this site.")
 		return
 	}
 	rw.Header().Set("Access-Control-Allow-Origin", origin)
@@ -173,15 +177,6 @@ func (w *deploymentWorker) receiveLaunchView(rw http.ResponseWriter, r *http.Req
 		return
 	}
 	rw.WriteHeader(http.StatusNoContent)
-}
-
-func hasWaitlist(blocks []pageBlock) bool {
-	for _, block := range blocks {
-		if block.Type == "waitlist" {
-			return true
-		}
-	}
-	return false
 }
 
 const launchViewScript = `(() => {

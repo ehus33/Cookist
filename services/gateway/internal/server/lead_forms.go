@@ -184,7 +184,7 @@ func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Req
 	address, emailErr := mail.ParseAddress(email)
 	if name == "" || len(name) > 160 || len(email) > 254 || emailErr != nil || address.Address != email ||
 		len(message) > 2000 || (kind == "contact" && message == "") || (kind == "waitlist" && message != "") ||
-		r.PostForm.Get("consent") != "yes" || r.PostForm.Get("website") != "" || (kind != "waitlist" && r.PostForm.Has("launch_campaign")) {
+		r.PostForm.Get("consent") != "yes" || r.PostForm.Get("website") != "" {
 		jsonError(rw, 400, "invalid_request", "Enter a name, valid email, required message, and contact consent.")
 		return
 	}
@@ -220,7 +220,7 @@ func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Req
 	entry := leadSubmission{ID: hex.EncodeToString(random[:]), FormID: parts[1], Kind: kind, Name: name,
 		Email: email, Message: message, Consent: true, CreatedAt: now.UTC().Format("2006-01-02T15:04:05.000000000Z"),
 		LaunchEmail: r.PostForm.Get("launch_email") == "yes" && w.waitlistEmail.enabledFor(d.ID)}
-	if kind == "waitlist" && r.PostForm.Has("launch_campaign") {
+	if kind == "contact" || r.PostForm.Has("launch_campaign") {
 		source, campaign, _ := strings.Cut(r.PostForm.Get("launch_campaign"), "/")
 		entry.Campaign = campaignKey(source, campaign)
 	}
@@ -241,8 +241,12 @@ func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Req
 		return
 	}
 	if entry.Campaign != "" {
-		if err := recordLaunchEvent(dir, entry.Campaign, now, launchSignup); err != nil {
-			log.Printf("launch analytics signup storage failed: %v", err)
+		event := launchSignup
+		if kind == "contact" {
+			event = launchContact
+		}
+		if err := recordLaunchEvent(dir, entry.Campaign, now, event); err != nil {
+			log.Printf("launch analytics %s submission storage failed: %v", kind, err)
 		}
 	}
 	var welcome func() error

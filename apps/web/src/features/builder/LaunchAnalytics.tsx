@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, errorMessage } from '../../shared/api';
 import type { Session } from '../../shared/types';
 
-type Counts = { views: number; signups: number; clicks?: number };
+type Counts = { views: number; signups: number; clicks?: number; contacts?: number };
 type Totals = Required<Counts>;
 type DailyCounts = Totals & { date: string };
 type ShareLink = { source: string; campaign: string; url: string };
@@ -41,14 +41,16 @@ function isReport(value: unknown, deploymentId: string): value is Report {
     && Object.entries(value.days).every(([day, counts]) => datePattern.test(day) && isRecord(counts)
       && Object.entries(counts).every(([key, count]) => (key === '_other' || campaignPattern.test(key))
         && isRecord(count) && isCount(count.views) && isCount(count.signups)
-        && (count.clicks === undefined || isCount(count.clicks))))
+        && (count.clicks === undefined || isCount(count.clicks))
+        && (count.contacts === undefined || isCount(count.contacts))))
     && (value.campaignLinks === undefined || isCampaignLinks(value.campaignLinks, deploymentId));
 }
 
 function sum(rows: Counts[]): Totals {
   return rows.reduce<Totals>((total, row) => ({
     views: total.views + row.views, signups: total.signups + row.signups, clicks: total.clicks + (row.clicks ?? 0),
-  }), { views: 0, signups: 0, clicks: 0 });
+    contacts: total.contacts + (row.contacts ?? 0),
+  }), { views: 0, signups: 0, clicks: 0, contacts: 0 });
 }
 
 function ratio({ views, signups }: Counts) {
@@ -118,7 +120,7 @@ function CampaignLink({ siteUrl, initialLinks, deploymentId, session }: {
 
   return <div className="launch-campaign-link">
     <h4>Campaign links</h4>
-    <p>Share a tagged link to see which campaign drives signups. Use up to 40 letters, numbers, hyphens, or underscores per tag, starting with a letter or number. Don’t include personal information.</p>
+    <p>Share a tagged link to see which campaign drives inquiries or signups. Use up to 40 letters, numbers, hyphens, or underscores per tag, starting with a letter or number. Don’t include personal information.</p>
     <div className="launch-campaign-fields">
       <label>UTM source<input value={source} maxLength={40} onChange={event => { setSource(event.target.value); setFeedback(null); }} /></label>
       <label>UTM campaign<input value={campaign} maxLength={40} onChange={event => { setCampaign(event.target.value); setFeedback(null); }} /></label>
@@ -146,10 +148,10 @@ function AnalyticsReport({ report }: { report: Report }) {
     return { date, ...sum(Object.values(report.days[date] ?? {})) };
   });
   const total = sum(daily);
-  if (!total.views && !total.signups && !total.clicks) {
+  if (!total.views && !total.signups && !total.clicks && !total.contacts) {
     return <div className="launch-empty">
       <h4>No launch analytics recorded yet</h4>
-      <p>Share a tracked link to count redirects. To also track page views and signups, publish or republish a builder page with a waitlist.</p>
+      <p>Share a tracked link to count redirects. To track page views and attribute form submissions to campaigns, publish or republish a builder page with a contact or waitlist form.</p>
     </div>;
   }
   const campaigns = new Map<string, Counts>();
@@ -160,21 +162,24 @@ function AnalyticsReport({ report }: { report: Report }) {
     }
   }
   const ranked = [...campaigns].sort(([aTag, a], [bTag, b]) =>
-    b.signups - a.signups || b.views - a.views || (b.clicks ?? 0) - (a.clicks ?? 0) || aTag.localeCompare(bTag));
+    (b.signups + (b.contacts ?? 0)) - (a.signups + (a.contacts ?? 0))
+    || b.views - a.views || (b.clicks ?? 0) - (a.clicks ?? 0) || aTag.localeCompare(bTag));
   const top = ranked.filter(([tag]) => tag !== '/' && tag !== '_other').slice(0, 3);
   const chronological = [...daily].reverse();
   return <>
     <dl className="launch-metrics">
       <div><dt>Redirect clicks</dt><dd>{total.clicks.toLocaleString()}</dd></div>
       <div><dt>Page views</dt><dd>{total.views.toLocaleString()}</dd></div>
+      <div><dt>Contact submissions</dt><dd>{total.contacts.toLocaleString()}</dd></div>
       <div><dt>Waitlist signups</dt><dd>{total.signups.toLocaleString()}</dd></div>
-      <div><dt>Conversion</dt><dd>{ratio(total)}</dd></div>
+      <div><dt>Waitlist conversion</dt><dd>{ratio(total)}</dd></div>
     </dl>
-    <p>Redirect clicks count recorded link requests, which can include bots and link previews. Conversion is successful submissions divided by recorded page loads, not unique visitors. Blocked tracking or signups on a later day can skew this ratio.</p>
+    <p>Redirect clicks can include bots and link previews. Contact submissions count saved messages. Waitlist conversion is signups divided by recorded page loads, not unique visitors. Blocked tracking or signups on a later day can skew this ratio.</p>
     <div className="launch-trends">
       <h4>Daily trends <small>UTC · Separate scales</small></h4>
       <DailyChart daily={chronological} metric="clicks" label="Redirect clicks" />
       <DailyChart daily={chronological} metric="views" label="Page views" />
+      <DailyChart daily={chronological} metric="contacts" label="Contact submissions" />
       <DailyChart daily={chronological} metric="signups" label="Waitlist signups" />
       <div className="launch-chart-dates"><span>{shortDate.format(Date.parse(chronological[0].date))}</span><span>{shortDate.format(today)}</span></div>
     </div>
@@ -182,25 +187,25 @@ function AnalyticsReport({ report }: { report: Report }) {
       <h4>Top campaigns</h4>
       {top.length ? <ol>{top.map(([tag, counts]) => <li key={tag}>
         <strong><CampaignName tag={tag} /></strong>
-        <span>{(counts.clicks ?? 0).toLocaleString()} redirect clicks · {counts.signups.toLocaleString()} {counts.signups === 1 ? 'signup' : 'signups'} · {counts.views.toLocaleString()} {counts.views === 1 ? 'view' : 'views'} · {ratio(counts)} conversion</span>
+        <span>{(counts.clicks ?? 0).toLocaleString()} redirect clicks · {(counts.contacts ?? 0).toLocaleString()} {counts.contacts === 1 ? 'contact submission' : 'contact submissions'} · {counts.signups.toLocaleString()} {counts.signups === 1 ? 'signup' : 'signups'} · {counts.views.toLocaleString()} {counts.views === 1 ? 'view' : 'views'} · {ratio(counts)} waitlist conversion</span>
       </li>)}</ol> : <p>No tagged campaign activity yet.</p>}
     </div>
     <details>
       <summary>Daily activity</summary>
       <table>
         <caption>Last 30 days (UTC)</caption>
-        <thead><tr><th scope="col">Date</th><th scope="col">Redirect clicks</th><th scope="col">Views</th><th scope="col">Signups</th><th scope="col">Conversion</th></tr></thead>
+        <thead><tr><th scope="col">Date</th><th scope="col">Redirect clicks</th><th scope="col">Views</th><th scope="col">Contact submissions</th><th scope="col">Waitlist signups</th><th scope="col">Waitlist conversion</th></tr></thead>
         <tbody>{daily.map(day => <tr key={day.date}>
-          <th scope="row">{day.date}</th><td>{day.clicks}</td><td>{day.views}</td><td>{day.signups}</td><td>{ratio(day)}</td>
+          <th scope="row">{day.date}</th><td>{day.clicks}</td><td>{day.views}</td><td>{day.contacts}</td><td>{day.signups}</td><td>{ratio(day)}</td>
         </tr>)}</tbody>
       </table>
     </details>
     <details>
       <summary>Campaign breakdown</summary>
       <table>
-        <thead><tr><th scope="col">Source / campaign</th><th scope="col">Redirect clicks</th><th scope="col">Views</th><th scope="col">Signups</th><th scope="col">Conversion</th></tr></thead>
+        <thead><tr><th scope="col">Source / campaign</th><th scope="col">Redirect clicks</th><th scope="col">Views</th><th scope="col">Contact submissions</th><th scope="col">Waitlist signups</th><th scope="col">Waitlist conversion</th></tr></thead>
         <tbody>{ranked.map(([tag, counts]) => <tr key={tag}>
-          <th scope="row"><CampaignName tag={tag} /></th><td>{counts.clicks ?? 0}</td><td>{counts.views}</td><td>{counts.signups}</td><td>{ratio(counts)}</td>
+          <th scope="row"><CampaignName tag={tag} /></th><td>{counts.clicks ?? 0}</td><td>{counts.views}</td><td>{counts.contacts ?? 0}</td><td>{counts.signups}</td><td>{ratio(counts)}</td>
         </tr>)}</tbody>
       </table>
     </details>

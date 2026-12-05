@@ -861,7 +861,7 @@ func terraformVariables(req deploymentRequest, account, id string) ([]byte, erro
 		}
 		formBase := strings.TrimRight(req.FormOrigin, "/") + "/forms/" + id
 		content = renderPageBlocksWithForms(req.Blocks, catalog, formBase, req.WaitlistEmail)
-		if hasWaitlist(req.Blocks) {
+		if hasLeadForm(req.Blocks) {
 			analytics = `<footer><small>This site counts page loads and waitlist signups and uses campaign tags in links to measure where they came from. Launch analytics does not use cookies.</small></footer>` +
 				`<script data-endpoint="` + escape(formBase+launchViewSuffix) + `">` + launchViewScript + `</script>`
 		}

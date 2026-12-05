@@ -253,13 +253,13 @@ edge rate limiter. Display an appropriate privacy policy and delete records when
 no longer needed. Site cleanup also removes its saved design, submissions, and launch analytics;
 the separate account draft is retained.
 
-For **Launch analytics**, publish or republish a builder page with a waitlist,
+For **Launch analytics**, publish or republish a builder page with a contact or waitlist form,
 then select **Launch analytics** for that site in Deployments. The private page
 at `/deployments/:id/launch` opens on Analytics. Sites with published forms or
 saved submissions also have a **Leads** tab with the inbox and waitlist CSV
 export. Waitlist email controls appear in Leads only when enabled.
-The report shows the last 30 UTC days of page loads and successful waitlist
-submissions in separate daily charts, including a breakdown by
+The report shows the last 30 UTC days of page loads, saved contact messages, and
+successful waitlist signups in separate daily charts, including a breakdown by
 `utm_source` and `utm_campaign` (for example, `?utm_source=newsletter&utm_campaign=launch`).
 For any ready deployment, use **Campaign links** to create and copy a tracked
 redirect for each channel. This requires `COOKIST_PUBLIC_ORIGIN` and a reverse
@@ -272,13 +272,14 @@ links. Direct tagged links are still available without redirect counts.
 
 The dashboard reports redirect clicks separately from views and signups. Redirect
 counts can include bots and link previews. The gateway records up to 120 clicks
-per site per minute without blocking extra redirects. Views and signups still
-require a published builder page with a waitlist.
+per site per minute without blocking extra redirects. Republish existing
+contact forms to enable page-view tracking and campaign attribution. Contact
+messages received without campaign tags count as untagged.
 Tags are lowercased and must be 1–40 ASCII letters, digits, hyphens, or underscores,
 starting with a letter or digit. Do not put personal information in campaign tags.
 The view endpoint accepts up to 120 events per site per minute from the published
 origin; extra campaign combinations are grouped after 50 daily buckets.
-Conversion is signups divided by recorded views, not a per-visitor measure.
+Waitlist conversion is signups divided by recorded views, not a per-visitor measure.
 No historical views are backfilled. The CSV exports the waitlist entries currently
 loaded in the private inbox, including any saved campaign tags, but not contact messages.
 
