@@ -184,6 +184,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .launch-chart-column span { width: 100%; border-radius: 3px 3px 0 0; background: #b83c1e; }
 .launch-chart-signups .launch-chart-column span { background: #765147; }
 .launch-chart-clicks .launch-chart-column span { background: #365d67; }
+.launch-chart-contacts .launch-chart-column span { background: #315e50; }
 .launch-chart-dates { margin-top: 4px; }
 .launch-top-campaigns ol { display: grid; gap: 8px; margin: 8px 0 0; padding-left: 1.5rem; }
 .launch-top-campaigns li { overflow-wrap: anywhere; }

@@ -124,9 +124,10 @@ func renderPageBlocksWithForms(blocks []pageBlock, catalog, formBase string, wai
 				html.EscapeString(formBase), html.EscapeString(block.ID), text)
 			if block.Type == "contact" {
 				content.WriteString(`<label>Message<textarea name="message" maxlength="2000" rows="4" required></textarea></label>`)
-			} else if formBase != "" {
+			}
+			if formBase != "" {
 				content.WriteString(`<input type="hidden" name="launch_campaign">`)
-				if waitlistEmail {
+				if block.Type == "waitlist" && waitlistEmail {
 					content.WriteString(`<label class="lead-consent"><input type="checkbox" name="launch_email" value="yes"> Email me when this site launches (optional). I can unsubscribe at any time.</label>`)
 				}
 			}
