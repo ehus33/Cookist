@@ -141,6 +141,10 @@ func newGateway(coreURL, webDist string, origins []string, deployments *deployme
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
+			if r.URL.Path == workspaceFeedbackPath && deployments == nil {
+				jsonError(w, 503, "feedback_unavailable", "Workspace feedback is not configured on this server.")
+				return
+			}
 			if strings.HasPrefix(r.URL.Path, "/api/billing/") {
 				if deployments == nil {
 					jsonError(w, 503, "billing_unavailable", "Billing is not configured.")
@@ -149,7 +153,7 @@ func newGateway(coreURL, webDist string, origins []string, deployments *deployme
 				}
 				return
 			}
-			if r.URL.Path == "/api/builder-draft" || r.URL.Path == "/api/deployment-access" || r.URL.Path == "/api/deployments" || strings.HasPrefix(r.URL.Path, "/api/deployments/") {
+			if r.URL.Path == workspaceFeedbackPath || r.URL.Path == "/api/builder-draft" || r.URL.Path == "/api/deployment-access" || r.URL.Path == "/api/deployments" || strings.HasPrefix(r.URL.Path, "/api/deployments/") {
 				if deployments == nil {
 					jsonError(w, 503, "deployments_disabled", "Deployments are not configured on this server.")
 				} else {
