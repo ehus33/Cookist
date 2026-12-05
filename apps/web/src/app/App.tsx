@@ -4,6 +4,7 @@ import { api, errorMessage } from '../shared/api';
 import type { Session } from '../shared/types';
 import { SiteEditor } from '../features/builder/SiteEditor';
 import { LaunchWorkspace } from '../features/builder/LaunchWorkspace';
+import { WorkspaceFeedback } from '../features/feedback/WorkspaceFeedback';
 import { isPaymentLink, PublishChecklist } from '../features/builder/PublishChecklist';
 import { deploymentLaunchPath, launchDeploymentId } from '../shared/launchRoute';
 import { blockError, isPageBlock } from '../features/builder/pageBlocks';
@@ -644,5 +645,6 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
       </form>}
     </section>}
+    {authenticatedSession && <WorkspaceFeedback key={authenticatedSession.actorId} session={authenticatedSession} canReview={currentAccess?.role === 'platform_owner'} />}
   </main>;
 }

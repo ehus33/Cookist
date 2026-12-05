@@ -89,6 +89,20 @@ only a packaging check, not a production deployment artifact. Restoring the
 newer dynamic-app and actual-cost billing source remains a separate deployment
 prerequisite.
 
+## Workspace feedback
+
+Signed-in users can open the circular **Share feedback** button to suggest a
+feature, report a problem, or share another comment. The topic changes the
+prompt, but does not exclude anyone. The platform owner can open **View feedback
+inbox** from the same dialog, or retrieve responses with an authenticated
+`GET /api/workspace-feedback`.
+
+Feedback requires the deployment worker. It is stored on its private volume in
+`.workspace-feedback.json`, separately from published-site leads. The record
+contains the topic, message, ID and time, not account ID or email. The inbox
+holds up to 500 responses; operators can archive it during maintenance to free
+space. Do not include personal information or credentials in a response.
+
 ## Per-site feature billing (opt-in)
 
 Set `COOKIST_FEATURE_PRODUCT_ID` to an active Stripe product in the configured

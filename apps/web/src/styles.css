@@ -117,6 +117,26 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .builder-draft-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .builder-inbox { display: grid; gap: 12px; }
 .launch-report-page h2 { overflow-wrap: anywhere; }
+.workspace button.workspace-feedback-button {
+  position: fixed; z-index: 2; right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom)); width: 48px; height: 48px;
+  display: grid; place-items: center; padding: 0; border-radius: 50%;
+  box-shadow: 0 4px 18px #20231b33;
+}
+.workspace-feedback-dialog {
+  width: min(calc(100% - 32px), 32rem); max-height: 85dvh; overflow: auto;
+  border: 1px solid #dfe1da; border-radius: 16px; padding: clamp(16px, 5vw, 28px); color: inherit;
+}
+.workspace-feedback-dialog::backdrop { background: #20231b80; }
+.workspace-feedback-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.workspace-feedback-header h2 { margin: 0; }
+.workspace-feedback-dialog form { display: grid; gap: 12px; margin-bottom: 12px; }
+.workspace-feedback-dialog label { display: grid; gap: 6px; }
+.workspace-feedback-dialog textarea { width: 100%; resize: vertical; font: inherit; }
+.workspace-feedback-list { display: grid; gap: 8px; padding: 0; list-style: none; }
+.workspace-feedback-list li { padding: 12px; border: 1px solid #dfe1da; border-radius: 8px; }
+.workspace-feedback-list time { display: block; font-size: .8rem; }
+.workspace-feedback-list p { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 0; }
 .launch-back {
   display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 12px;
   border: 1px solid #dfe1da; border-radius: 8px; background: #f7f8f5;

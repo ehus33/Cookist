@@ -185,6 +185,10 @@ func (w *deploymentWorker) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if r.URL.Path == workspaceFeedbackPath {
+		w.workspaceFeedback(rw, r, access)
+		return
+	}
 	if r.URL.Path == "/api/deployment-access" {
 		if r.Method != http.MethodGet {
 			rw.Header().Set("Allow", "GET")
