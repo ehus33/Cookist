@@ -19,9 +19,18 @@ const launchViewSuffix = "/analytics/view"
 type launchCounts struct {
 	Views   int `json:"views"`
 	Signups int `json:"signups"`
+	Clicks  int `json:"clicks,omitempty"`
 }
 
 type launchAnalytics map[string]map[string]launchCounts
+
+type launchEvent int
+
+const (
+	launchView launchEvent = iota
+	launchSignup
+	launchClick
+)
 
 var campaignLabel = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$`)
 
@@ -60,7 +69,7 @@ func readLaunchAnalytics(dir string, now time.Time) (launchAnalytics, error) {
 }
 
 // Call under the deployment worker's lock.
-func recordLaunchEvent(dir, key string, now time.Time, signup bool) error {
+func recordLaunchEvent(dir, key string, now time.Time, event launchEvent) error {
 	result, err := readLaunchAnalytics(dir, now)
 	if err != nil {
 		return err
@@ -74,10 +83,13 @@ func recordLaunchEvent(dir, key string, now time.Time, signup bool) error {
 		key = "_other"
 	}
 	counts := day[key]
-	if signup {
+	switch event {
+	case launchSignup:
 		counts.Signups++
-	} else {
+	case launchView:
 		counts.Views++
+	case launchClick:
+		counts.Clicks++
 	}
 	day[key] = counts
 	data, err := json.Marshal(result)
@@ -155,7 +167,7 @@ func (w *deploymentWorker) receiveLaunchView(rw http.ResponseWriter, r *http.Req
 		jsonError(rw, 429, "rate_limited", "Too many view events.")
 		return
 	}
-	if err := recordLaunchEvent(dir, campaignKey(source, campaign), now, false); err != nil {
+	if err := recordLaunchEvent(dir, campaignKey(source, campaign), now, launchView); err != nil {
 		log.Printf("launch analytics view storage failed: %v", err)
 		jsonError(rw, 500, "storage_error", "Unable to record this view.")
 		return

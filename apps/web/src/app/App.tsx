@@ -3,9 +3,7 @@ import type { FormEvent } from 'react';
 import { api, errorMessage } from '../shared/api';
 import type { Session } from '../shared/types';
 import { SiteEditor } from '../features/builder/SiteEditor';
-import { LaunchAnalytics } from '../features/builder/LaunchAnalytics';
-import { LaunchSubmissions } from '../features/builder/LaunchSubmissions';
-import { WaitlistEmail } from '../features/builder/WaitlistEmail';
+import { LaunchWorkspace } from '../features/builder/LaunchWorkspace';
 import { isPaymentLink, PublishChecklist } from '../features/builder/PublishChecklist';
 import { deploymentLaunchPath, launchDeploymentId } from '../shared/launchRoute';
 import { blockError, isPageBlock } from '../features/builder/pageBlocks';
@@ -36,7 +34,7 @@ const siteStyles: { id: SiteStyle; name: string; description: string }[] = [
 function isSiteStyle(value: unknown): value is SiteStyle {
   return siteStyles.some(style => style.id === value);
 }
-type Deployment = { id: string; name: string; region: string; status: 'running' | 'ready' | 'failed' | 'deleting' | 'cleanup_failed'; url?: string; style?: SiteStyle; canEdit?: boolean; lastUpdateError?: string };
+type Deployment = { id: string; name: string; region: string; status: 'running' | 'ready' | 'failed' | 'deleting' | 'cleanup_failed'; url?: string; style?: SiteStyle; canEdit?: boolean; hasLeads?: boolean; lastUpdateError?: string };
 type BuilderDesign = { name: string; region: string; template: 'builder'; style: SiteStyle; businessName: string; listTitle: string; items: string; blocks: PageBlock[]; products?: StoreProduct[]; draftProducts?: Omit<ProductDraft, 'id'>[]; draftDeploymentId?: string; billingSiteId?: string };
 function isBuilderDesign(value: unknown): value is BuilderDesign {
   if (!value || typeof value !== 'object') return false;
@@ -75,6 +73,7 @@ function isDeployment(value: unknown): value is Deployment {
     && (d.status === 'running' || d.status === 'ready' || d.status === 'failed' || d.status === 'deleting' || d.status === 'cleanup_failed')
     && (d.style === undefined || isSiteStyle(d.style))
     && (d.canEdit === undefined || typeof d.canEdit === 'boolean')
+    && (d.hasLeads === undefined || typeof d.hasLeads === 'boolean')
     && (d.lastUpdateError === undefined || typeof d.lastUpdateError === 'string')
     && (d.url === undefined || (typeof d.url === 'string' && /^https:\/\/[a-z0-9-]+\.cloudfront\.net$/.test(d.url)));
 }
@@ -437,17 +436,14 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     </header>
     {authError && <p className="error" role="alert">{authError}</p>}
     {launchId ? <section className="launch-report-page">
-      <a href="/">Back to deployments</a>
+      <a className="launch-back" href="/"><span aria-hidden="true">&larr;</span> Back to deployments</a>
       <h2>{launchSite ? `Launch analytics for ${launchSite.name}` : 'Launch analytics'}</h2>
       {!authenticatedSession ? <p>Sign in with an authorized account to view launch analytics.</p>
         : loadError ? <p role="alert">{loadError}</p>
         : !currentAccess ? <p role="status">Checking deployment access...</p>
         : !launchSite ? <p role="alert">This deployment is unavailable or your account does not have access to its launch analytics.</p>
-        : <div className="launch-report-content" key={`${authenticatedSession.actorId}:${launchSite.id}`}>
-          <LaunchAnalytics deploymentId={launchSite.id} session={authenticatedSession} siteUrl={launchSite.status === 'ready' ? launchSite.url : undefined} />
-          <LaunchSubmissions deploymentId={launchSite.id} session={authenticatedSession} />
-          <WaitlistEmail deploymentId={launchSite.id} session={authenticatedSession} />
-        </div>}
+        : <LaunchWorkspace key={`${authenticatedSession.actorId}:${launchSite.id}`} deploymentId={launchSite.id}
+          session={authenticatedSession} siteUrl={launchSite.status === 'ready' ? launchSite.url : undefined} hasLeads={launchSite.hasLeads} />}
     </section> : <section className="deployments">
       <div className="section-heading">
         <div><h2>Deployments</h2><p>Create and manage deployments in your AWS account.</p></div>

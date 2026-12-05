@@ -66,6 +66,7 @@ type deployment struct {
 	CreatedBy       string `json:"createdBy,omitempty"`
 	CanDelete       bool   `json:"canDelete"`
 	CanEdit         bool   `json:"canEdit,omitempty"`
+	HasLeads        bool   `json:"hasLeads,omitempty"`
 	LastUpdateError string `json:"lastUpdateError,omitempty"`
 }
 
@@ -772,6 +773,14 @@ func (w *deploymentWorker) list(rw http.ResponseWriter, access deploymentAccess)
 				return
 			}
 			d.CanEdit = access.CanCreate && d.Status == "ready" && designErr == nil
+			if access.CanDelete {
+				d.HasLeads, err = deploymentHasLeads(dir)
+				if err != nil {
+					log.Printf("deployment lead availability lookup failed: %v", err)
+					jsonError(rw, 500, "storage_error", "Unable to inspect site lead tools.")
+					return
+				}
+			}
 			if access.PaymentRequired {
 				d.URL = ""
 			}
