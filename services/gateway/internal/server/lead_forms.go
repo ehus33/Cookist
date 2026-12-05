@@ -2,6 +2,8 @@ package server
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -50,6 +52,29 @@ func hasLeadForm(blocks []pageBlock) bool {
 		}
 	}
 	return false
+}
+
+func deploymentHasLeads(dir string) (bool, error) {
+	design, err := readBuilderDesign(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	if hasLeadForm(design.Blocks) {
+		return true, nil
+	}
+	entries, err := os.ReadDir(filepath.Join(dir, "submissions"))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".json") && idPattern.MatchString(strings.TrimSuffix(entry.Name(), ".json")) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (w *deploymentWorker) formStorageError(rw http.ResponseWriter, err error) {
@@ -216,7 +241,7 @@ func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Req
 		return
 	}
 	if entry.Campaign != "" {
-		if err := recordLaunchEvent(dir, entry.Campaign, now, true); err != nil {
+		if err := recordLaunchEvent(dir, entry.Campaign, now, launchSignup); err != nil {
 			log.Printf("launch analytics signup storage failed: %v", err)
 		}
 	}
@@ -224,10 +249,10 @@ func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Req
 	note := ""
 	if r.PostForm.Get("launch_email") == "yes" {
 		if !entry.LaunchEmail {
-			note = "<p>Launch email updates are not available right now.</p>"
+			note = "Launch email updates are not available right now."
 		} else if welcome, err = w.prepareWaitlistWelcome(dir, d, entry); err != nil {
 			log.Printf("launch email opt-in could not be saved for site %s: %v", d.ID, err)
-			note = "<p>Your launch email preference could not be processed.</p>"
+			note = "Your launch email preference could not be processed."
 		}
 	}
 	w.mu.Unlock()
@@ -235,16 +260,59 @@ func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Req
 	if welcome != nil {
 		if err := welcome(); err != nil {
 			log.Printf("waitlist confirmation could not be verified for site %s: %v", d.ID, err)
-			note = "<p>Your place on the waitlist was saved, but we could not confirm that the email provider accepted your confirmation message.</p>"
+			note = "Your place on the waitlist was saved, but we could not confirm that the email provider accepted your confirmation message."
 		} else {
-			note = "<p>Check your inbox for a link to confirm launch updates.</p>"
+			note = "Check your inbox for a link to confirm launch updates."
 		}
+	}
+	writeSubmissionReceipt(rw, kind, d.Name, origin, note)
+}
+
+const submissionReceiptCSS = `
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
+  background: #f3f7f5; color: #182a23; font: 1rem/1.55 system-ui, sans-serif; }
+main { width: min(100%, 32rem); padding: clamp(24px, 7vw, 48px); background: #fff;
+  border: 1px solid #dce6e0; border-radius: 20px; box-shadow: 0 16px 48px #182a2312; }
+.mark { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%;
+  background: #e6f3ec; color: #21573f; font-size: 1.4rem; font-weight: 700; }
+.site { margin: 20px 0 4px; color: #465d51; font-size: .875rem; font-weight: 650; overflow-wrap: anywhere; }
+h1 { margin: 0; font-size: clamp(1.75rem, 5vw, 2.4rem); line-height: 1.15; letter-spacing: -.03em; }
+p { margin: 12px 0 0; color: #465d51; }
+.note { padding: 12px 16px; border-radius: 8px; background: #f3f7f5; }
+a { display: inline-flex; align-items: center; min-height: 44px; margin-top: 24px;
+  padding: 8px 16px; border-radius: 8px; background: #21573f; color: white; font-weight: 650; text-decoration: none; }
+a:hover { background: #16422f; }
+a:focus-visible { outline: 2px solid #21573f; outline-offset: 4px; }
+`
+
+var submissionReceiptCSP = func() string {
+	hash := sha256.Sum256([]byte(submissionReceiptCSS))
+	return "default-src 'none'; style-src 'sha256-" + base64.StdEncoding.EncodeToString(hash[:]) +
+		"'; base-uri 'none'; frame-ancestors 'none'"
+}()
+
+func writeSubmissionReceipt(rw http.ResponseWriter, kind, site, origin, note string) {
+	title, description := "Message sent", "Thanks for getting in touch. Your message was saved for the site owner."
+	if kind == "waitlist" {
+		title, description = "You're on the waitlist", "Your signup is saved. Thanks for your interest."
+	}
+	noteHTML := ""
+	if note != "" {
+		noteHTML = `<p class="note">` + html.EscapeString(note) + `</p>`
 	}
 	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 	rw.Header().Set("Cache-Control", "no-store")
-	rw.Header().Set("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+	rw.Header().Set("Content-Security-Policy", submissionReceiptCSP)
 	rw.WriteHeader(http.StatusCreated)
-	fmt.Fprintf(rw, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Submission received</title><h1>Thank you</h1><p>Your submission was saved for this business.</p>%s<a href="%s">Back to site</a></html>`, note, html.EscapeString(origin))
+	fmt.Fprintf(rw, `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>%s</title><style>%s</style></head>
+<body><main><div class="mark" aria-hidden="true">&#10003;</div><p class="site">%s</p>
+<h1>%s</h1><p>%s</p>%s<a href="%s">Back to site</a></main></body>
+</html>`, html.EscapeString(title), submissionReceiptCSS, html.EscapeString(site), html.EscapeString(title),
+		html.EscapeString(description), noteHTML, html.EscapeString(origin))
 }
 
 // Call under the deployment worker's lock.
@@ -275,8 +343,9 @@ func (w *deploymentWorker) submissionsRoute(rw http.ResponseWriter, r *http.Requ
 		return false
 	}
 	analytics := len(parts) == 3 && parts[2] == "analytics"
+	campaignLinks := len(parts) == 3 && parts[2] == "campaign-links"
 	email := len(parts) == 3 && parts[2] == "email"
-	if len(parts) > 3 || !idPattern.MatchString(parts[0]) || (len(parts) == 3 && !analytics && !email && !idPattern.MatchString(parts[2])) {
+	if len(parts) > 3 || !idPattern.MatchString(parts[0]) || (len(parts) == 3 && !analytics && !campaignLinks && !email && !idPattern.MatchString(parts[2])) {
 		jsonError(rw, 404, "not_found", "Submission not found.")
 		return true
 	}
@@ -313,6 +382,10 @@ func (w *deploymentWorker) submissionsRoute(rw http.ResponseWriter, r *http.Requ
 		send = w.prepareWaitlistEmailAction(rw, r, dir, d)
 		return true
 	}
+	if campaignLinks {
+		w.createCampaignLink(rw, r, access, dir, d)
+		return true
+	}
 	if analytics {
 		if r.Method != http.MethodGet {
 			rw.Header().Set("Allow", "GET")
@@ -326,9 +399,18 @@ func (w *deploymentWorker) submissionsRoute(rw http.ResponseWriter, r *http.Requ
 			jsonError(rw, 500, "storage_error", "Unable to load launch analytics.")
 			return true
 		}
+		report := map[string]any{"today": now.Format(time.DateOnly), "days": result}
+		if w.campaignLinksAvailable(d) {
+			links, err := readCampaignLinks(dir)
+			if err != nil {
+				campaignLinkStorageError(rw, err)
+				return true
+			}
+			report["campaignLinks"] = w.campaignLinkReport(d.ID, links, access.CanCreate)
+		}
 		rw.Header().Set("Content-Type", "application/json")
 		rw.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(rw).Encode(map[string]any{"today": now.Format(time.DateOnly), "days": result})
+		_ = json.NewEncoder(rw).Encode(report)
 		return true
 	}
 	if r.Method == http.MethodDelete && len(parts) == 3 {

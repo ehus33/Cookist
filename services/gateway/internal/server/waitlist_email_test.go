@@ -117,7 +117,7 @@ func TestWaitlistEmailOptInConfirmationUnsubscribeAndOneTimeLaunch(t *testing.T)
 		if enabled {
 			values.Set("launch_email", "yes")
 		}
-		expect(sendLead(w, d, "waitlist", d.URL, values), 201, "Your submission was saved")
+		expect(sendLead(w, d, "waitlist", d.URL, values), 201, "Your signup is saved.")
 	}
 	optIn("no@example.test", false)
 	if len(sent) != 0 {

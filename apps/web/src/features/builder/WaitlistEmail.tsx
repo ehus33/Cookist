@@ -54,10 +54,10 @@ export function WaitlistEmail({ deploymentId, session }: { deploymentId: string;
     }
   }
 
+  if (status ? !status.enabled : !message) return null;
+
   return <div className="builder-inbox" role="region" aria-label="Waitlist email">
     <h3>Waitlist email</h3>
-    {!status && !message && <p role="status">Loading waitlist email...</p>}
-    {status && !status.enabled && <p>Waitlist email is not enabled for this site.</p>}
     {status?.enabled && <>
       <p>Subscribers who opt in and confirm their address can receive one launch announcement. Publish or republish your waitlist page to offer email opt-in.</p>
       <p><strong>{status.recipients}</strong> confirmed {status.recipients === 1 ? 'subscriber' : 'subscribers'} eligible to receive the announcement.</p>

@@ -60,6 +60,14 @@ func newGateway(coreURL, webDist string, origins []string, deployments *deployme
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Frame-Options", "DENY")
+		if strings.HasPrefix(r.URL.Path, "/go/") {
+			if deployments == nil {
+				jsonError(w, 404, "not_found", "Campaign link not found.")
+			} else {
+				deployments.followCampaignLink(w, r)
+			}
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/forms/") {
 			parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/forms/"), "/")
 			if deployments == nil {

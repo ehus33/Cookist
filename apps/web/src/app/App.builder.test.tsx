@@ -11,14 +11,14 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-it('links to a private per-site launch page and loads both reports from a direct URL', async () => {
+it('opens Analytics by default and loads the private inbox and email in the Leads tab', async () => {
   const id = 'a'.repeat(32);
   const path = `/deployments/${id}/launch`;
   const inbox = `/api/deployments/${id}/submissions`;
   const lead = { id: 'b'.repeat(32), formId: 'waitlist', kind: 'waitlist', name: 'Test visitor', email: 'visitor@example.test', message: '', createdAt: '2026-11-29T18:12:34Z' };
   const api = vi.spyOn(apiModule, 'api').mockImplementation(async (request, _session, options) => {
     if (request === '/api/deployment-access') return ownerAccess;
-    if (request === '/api/deployments') return [{ id, name: 'Startup', region: 'us-west-2', status: 'ready' }];
+    if (request === '/api/deployments') return [{ id, name: 'Startup', region: 'us-west-2', status: 'ready', hasLeads: true }];
     if (request === `${inbox}/analytics`) return { today: '2026-11-29', days: {} };
     if (request === `${inbox}/email`) {
       if (options?.method === 'POST') return { enabled: true, recipients: 2, limit: 100, launch: 'accepted' };
@@ -39,6 +39,13 @@ it('links to a private per-site launch page and loads both reports from a direct
   expect(await screen.findByText(/No launch analytics recorded/)).toBeVisible();
   expect(screen.getByRole('link', { name: 'Back to deployments' })).toHaveAttribute('href', '/');
   expect(screen.queryByRole('heading', { name: 'Deployments' })).not.toBeInTheDocument();
+  const analytics = screen.getByRole('tab', { name: 'Analytics' });
+  expect(analytics).toHaveAttribute('aria-selected', 'true');
+  expect(api.mock.calls.map(([request]) => request)).not.toContain(`${inbox}/email`);
+  expect(api.mock.calls.map(([request]) => request)).not.toContain(inbox);
+  fireEvent.keyDown(analytics, { key: 'ArrowRight' });
+  expect(screen.getByRole('tab', { name: 'Leads' })).toHaveFocus();
+  expect(screen.queryByRole('region', { name: 'Launch analytics' })).not.toBeInTheDocument();
   expect(await screen.findByRole('button', { name: 'Export waitlist CSV' })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Delete submission from Test visitor' }));
   expect(await screen.findByText('No submissions yet.')).toBeVisible();
@@ -48,6 +55,30 @@ it('links to a private per-site launch page and loads both reports from a direct
   fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
   expect(await screen.findByText(/provider accepted the announcement for 2/)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Review launch send' })).toBeDisabled();
+});
+
+it.each([false, true])('hides irrelevant lead tools (has leads: %s)', async hasLeads => {
+  const id = 'a'.repeat(32);
+  window.history.replaceState(null, '', `/deployments/${id}/launch`);
+  const api = vi.spyOn(apiModule, 'api').mockImplementation(async path => {
+    if (path === '/api/deployment-access') return ownerAccess;
+    if (path === '/api/deployments') return [{ id, name: 'Startup', region: 'us-west-2', status: 'ready', hasLeads }];
+    if (path.endsWith('/analytics')) return { today: '2026-11-29', days: {} };
+    if (path.endsWith('/email')) return { enabled: false, recipients: 0, limit: 100, launch: '' };
+    if (path.endsWith('/submissions')) return [];
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  render(<App authenticatedSession={session} />);
+  await screen.findByText(/No launch analytics recorded/);
+  if (hasLeads) {
+    fireEvent.click(screen.getByRole('tab', { name: 'Leads' }));
+    expect(await screen.findByText('No submissions yet.')).toBeVisible();
+    expect(api.mock.calls.some(([path]) => path.endsWith('/email'))).toBe(true);
+  } else {
+    expect(screen.queryByRole('tab', { name: 'Leads' })).not.toBeInTheDocument();
+    expect(api.mock.calls.some(([path]) => path.endsWith('/submissions') || path.endsWith('/email'))).toBe(false);
+  }
+  expect(screen.queryByRole('region', { name: 'Waitlist email' })).not.toBeInTheDocument();
 });
 
 it.each(['viewer', 'missing site'])('does not request private launch data when access is unavailable: %s', async reason => {

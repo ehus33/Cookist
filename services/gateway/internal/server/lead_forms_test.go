@@ -39,11 +39,44 @@ func sendLead(w *deploymentWorker, d deployment, form, origin string, values url
 	return rec
 }
 
+func TestDeploymentListShowsLeadToolsForFormsOrSavedSubmissions(t *testing.T) {
+	w, _ := testWorker(t)
+	d := leadFixture(t, w)
+	dir := filepath.Join(w.root, d.ID)
+	check := func(want bool) {
+		t.Helper()
+		rec := requestDeployment(w, "GET", "Bearer owner", "")
+		var list []deployment
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &list) != nil || len(list) != 1 || list[0].HasLeads != want {
+			t.Fatalf("want hasLeads = %t: %d %s", want, rec.Code, rec.Body)
+		}
+	}
+	check(true)
+	if err := os.Remove(filepath.Join(dir, "design.json")); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+	inbox := filepath.Join(dir, "submissions")
+	if err := os.Mkdir(inbox, 0700); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(leadSubmission{ID: strings.Repeat("c", 32), Kind: "waitlist"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(inbox, strings.Repeat("c", 32)+".json"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+}
+
 func TestLeadFormsPersistPrivateInboxAndDelete(t *testing.T) {
 	w, _ := testWorker(t)
 	d := leadFixture(t, w)
 	values := url.Values{"name": {"Example visitor"}, "email": {"visitor@example.com"}, "message": {"Please send details"}, "consent": {"yes"}}
-	if rec := sendLead(w, d, "contact", d.URL, values); rec.Code != 201 || !strings.Contains(rec.Body.String(), "Submission received") {
+	if rec := sendLead(w, d, "contact", d.URL, values); rec.Code != 201 ||
+		!strings.Contains(rec.Body.String(), "<h1>Message sent</h1>") ||
+		!strings.Contains(rec.Body.String(), `href="`+d.URL+`">Back to site</a>`) {
 		t.Fatalf("submission failed: %d %s", rec.Code, rec.Body)
 	}
 	r := httptest.NewRequest("GET", "/api/deployments/"+d.ID+"/submissions", nil)
@@ -219,7 +252,7 @@ func TestLaunchAnalyticsBoundsHistoryAndDailyCampaigns(t *testing.T) {
 	if err := atomicBuilderFile(filepath.Join(dir, "launch-analytics.json"), data); err != nil {
 		t.Fatal(err)
 	}
-	if err := recordLaunchEvent(dir, "overflow/", now, false); err != nil {
+	if err := recordLaunchEvent(dir, "overflow/", now, launchView); err != nil {
 		t.Fatal(err)
 	}
 	stored, err := os.ReadFile(filepath.Join(dir, "launch-analytics.json"))

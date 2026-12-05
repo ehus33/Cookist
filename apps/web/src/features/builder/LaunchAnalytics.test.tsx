@@ -10,7 +10,7 @@ it('shows daily and campaign conversion for the reporting window', async () => {
   vi.spyOn(apiModule, 'api').mockResolvedValue({
     today: '2026-08-15',
     days: {
-      '2026-08-15': { 'newsletter/launch': { views: 4, signups: 1 }, '/': { views: 0, signups: 1 } },
+      '2026-08-15': { 'newsletter/launch': { views: 4, signups: 1, clicks: 7 }, '/': { views: 0, signups: 1 } },
       '2026-08-14': { 'newsletter/launch': { views: 1, signups: 0 } },
       '2026-07-16': { 'newsletter/launch': { views: 20, signups: 0 } },
     },
@@ -20,12 +20,12 @@ it('shows daily and campaign conversion for the reporting window', async () => {
   await screen.findByRole('heading', { name: /Daily trends/ });
   expect(screen.getByText('Scale: 0–4')).toBeVisible();
   expect(screen.getByText('Scale: 0–2')).toBeVisible();
-  expect(screen.getByText('1 signup · 5 views · 20.0% conversion')).toBeVisible();
+  expect(screen.getByText('7 redirect clicks · 1 signup · 5 views · 20.0% conversion')).toBeVisible();
   fireEvent.click(screen.getByText('Campaign breakdown'));
   const campaign = screen.getByRole('rowheader', { name: 'newsletter / launch' }).closest('tr')!;
-  expect(within(campaign).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['5', '1', '20.0%']);
+  expect(within(campaign).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['7', '5', '1', '20.0%']);
   const untagged = screen.getByRole('rowheader', { name: 'Untagged' }).closest('tr')!;
-  expect(within(untagged).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['0', '1', '—']);
+  expect(within(untagged).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['0', '0', '1', '—']);
   expect(screen.getByText('40.0%')).toBeInTheDocument();
   fireEvent.click(screen.getByText('Daily activity'));
   expect(screen.getByRole('rowheader', { name: '2026-07-17' })).toBeInTheDocument();
@@ -68,6 +68,23 @@ it('shows report errors independently and lets operators retry to an empty repor
   fireEvent.click(screen.getByRole('button', { name: 'Refresh analytics' }));
   expect(await screen.findByText(/No launch analytics recorded/)).toBeInTheDocument();
   expect(api).toHaveBeenLastCalledWith('/api/deployments/site/submissions/analytics', session, expect.objectContaining({ signal: expect.anything() }));
+});
+
+it('creates a tracked link even after the deployment already has traffic', async () => {
+  const url = 'https://portal.example/go/site/0123456789ab';
+  const api = vi.spyOn(apiModule, 'api').mockResolvedValueOnce({
+    today: '2026-08-15',
+    days: { '2026-08-15': { '/': { views: 2, signups: 0 } } },
+    campaignLinks: { canCreate: true, links: [] },
+  }).mockResolvedValueOnce({
+    canCreate: true, links: [{ url, source: 'newsletter', campaign: 'launch' }],
+  });
+  render(<LaunchAnalytics deploymentId="site" session={session} siteUrl="https://startup.cloudfront.net" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Create tracked link' }));
+  expect(await screen.findByRole('textbox', { name: 'newsletter / launch' })).toHaveValue(url);
+  expect(api).toHaveBeenLastCalledWith('/api/deployments/site/submissions/campaign-links', session, {
+    method: 'POST', body: { source: 'newsletter', campaign: 'launch' },
+  });
 });
 
 it('exports only waitlist entries and protects cells from spreadsheet formulas', () => {
