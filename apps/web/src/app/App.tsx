@@ -51,7 +51,7 @@ function isBuilderDesign(value: unknown): value is BuilderDesign {
     && (design.draftProducts === undefined || (Array.isArray(design.draftProducts) && design.draftProducts.every(product =>
       product && typeof product === 'object' && ['name', 'description', 'price', 'paymentLink'].every(key => typeof product[key] === 'string'))));
 }
-type DeploymentAccess = { role: string; subscribed: boolean; paymentRequired: boolean; canList: boolean; canCreate: boolean; canDelete: boolean; canCheckout?: boolean; canManageBilling?: boolean; canConnectDomain?: boolean; billingModel?: 'site-features' };
+type DeploymentAccess = { role: string; subscribed: boolean; paymentRequired: boolean; canList: boolean; canCreate: boolean; canDelete: boolean; canCheckout?: boolean; canManageBilling?: boolean; canConnectDomain?: boolean; canEmailFeedback?: boolean; billingModel?: 'site-features' };
 
 function isDeploymentAccess(value: unknown): value is DeploymentAccess {
   if (!value || typeof value !== 'object') return false;
@@ -64,6 +64,7 @@ function isDeploymentAccess(value: unknown): value is DeploymentAccess {
     && (access.canCheckout === undefined || typeof access.canCheckout === 'boolean')
     && (access.canManageBilling === undefined || typeof access.canManageBilling === 'boolean')
     && (access.canConnectDomain === undefined || typeof access.canConnectDomain === 'boolean')
+    && (access.canEmailFeedback === undefined || typeof access.canEmailFeedback === 'boolean')
     && (access.billingModel === undefined || access.billingModel === 'site-features');
 }
 
@@ -645,6 +646,6 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
       </form>}
     </section>}
-    {authenticatedSession && <WorkspaceFeedback key={authenticatedSession.actorId} session={authenticatedSession} canReview={currentAccess?.role === 'platform_owner'} />}
+    {authenticatedSession && <WorkspaceFeedback key={authenticatedSession.actorId} session={authenticatedSession} canReview={currentAccess?.role === 'platform_owner'} canEmail={currentAccess?.canEmailFeedback === true} />}
   </main>;
 }

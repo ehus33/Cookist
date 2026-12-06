@@ -132,6 +132,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .workspace-feedback-header h2 { margin: 0; }
 .workspace-feedback-dialog form { display: grid; gap: 12px; margin-bottom: 12px; }
 .workspace-feedback-dialog label { display: grid; gap: 6px; }
+.workspace-feedback-dialog .workspace-feedback-opt-in { display: flex; align-items: start; }
 .workspace-feedback-dialog textarea { width: 100%; resize: vertical; font: inherit; }
 .workspace-feedback-list { display: grid; gap: 8px; padding: 0; list-style: none; }
 .workspace-feedback-list li { padding: 12px; border: 1px solid #dfe1da; border-radius: 8px; }

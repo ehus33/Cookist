@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -17,6 +18,59 @@ import (
 
 const workspaceFeedbackPath = "/api/workspace-feedback"
 const feedbackCapacity = 500
+
+var feedbackCognitoDomain = regexp.MustCompile(`^https://[a-z0-9-]+\.auth\.[a-z0-9-]+\.amazoncognito\.com$`)
+
+type feedbackReceiptMailer struct {
+	mailer   *waitlistMailer
+	userInfo string
+}
+
+func configureFeedbackReceipts() (*feedbackReceiptMailer, error) {
+	key := os.Getenv("COOKIST_FEEDBACK_RESEND_API_KEY")
+	from := os.Getenv("COOKIST_FEEDBACK_FROM")
+	domain := os.Getenv("COOKIST_FEEDBACK_COGNITO_DOMAIN")
+	if key == "" && from == "" && domain == "" {
+		return nil, nil
+	}
+	if strings.TrimSpace(key) == "" || !bareEmail(from) || !feedbackCognitoDomain.MatchString(domain) {
+		return nil, errors.New("feedback receipts require a Resend API key, verified sender, and Cognito hosted domain")
+	}
+	return &feedbackReceiptMailer{mailer: resendMailer(key, from), userInfo: domain + "/oauth2/userInfo"}, nil
+}
+
+func (m *feedbackReceiptMailer) send(r *http.Request, actor, responseID string) error {
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, m.userInfo, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", r.Header.Get("Authorization"))
+	res, err := m.mailer.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return errors.New("Cognito did not return account information")
+	}
+	var identity struct {
+		Subject  string          `json:"sub"`
+		Email    string          `json:"email"`
+		Verified json.RawMessage `json:"email_verified"`
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 8192)).Decode(&identity); err != nil {
+		return errors.New("Cognito returned invalid account information")
+	}
+	verified := string(identity.Verified) == "true" || string(identity.Verified) == `"true"`
+	if !strings.HasPrefix(actor, "cognito:") || identity.Subject == "" || strings.Contains(identity.Subject, ":") ||
+		!strings.HasSuffix(actor, ":"+identity.Subject) || !verified || !bareEmail(identity.Email) {
+		return errors.New("account does not have a verified receipt address")
+	}
+	return m.mailer.send([]waitlistMessage{{
+		From: m.mailer.from, To: []string{identity.Email}, Subject: "Roolinx received your feedback",
+		Text: "Thanks for sharing feedback with Roolinx. We received your response. This is a one-time confirmation, not a subscription.",
+	}}, false, "workspace-feedback/"+responseID)
+}
 
 type feedbackAnswer struct {
 	Topic   string `json:"topic"`
@@ -31,7 +85,10 @@ type feedbackResponse struct {
 
 func (w *deploymentWorker) workspaceFeedback(rw http.ResponseWriter, r *http.Request, access deploymentAccess) {
 	rw.Header().Set("Cache-Control", "no-store")
-	var answer feedbackAnswer
+	var submission struct {
+		feedbackAnswer
+		EmailReceipt bool `json:"emailReceipt"`
+	}
 	switch r.Method {
 	case http.MethodGet:
 		if access.Role != "platform_owner" {
@@ -41,13 +98,13 @@ func (w *deploymentWorker) workspaceFeedback(rw http.ResponseWriter, r *http.Req
 	case http.MethodPost:
 		decoder := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 16384))
 		decoder.DisallowUnknownFields()
-		if decoder.Decode(&answer) != nil || decoder.Decode(new(any)) != io.EOF {
+		if decoder.Decode(&submission) != nil || decoder.Decode(new(any)) != io.EOF {
 			jsonError(rw, 400, "invalid_feedback", "Provide a feedback topic and message.")
 			return
 		}
-		answer.Message = strings.TrimSpace(answer.Message)
-		if (answer.Topic != "feature" && answer.Topic != "issue" && answer.Topic != "other") ||
-			answer.Message == "" || utf8.RuneCountInString(answer.Message) > 2000 {
+		submission.Message = strings.TrimSpace(submission.Message)
+		if (submission.Topic != "feature" && submission.Topic != "issue" && submission.Topic != "other") ||
+			submission.Message == "" || utf8.RuneCountInString(submission.Message) > 2000 {
 			jsonError(rw, 400, "invalid_feedback", "Choose a feedback topic and enter up to 2,000 characters.")
 			return
 		}
@@ -57,13 +114,35 @@ func (w *deploymentWorker) workspaceFeedback(rw http.ResponseWriter, r *http.Req
 		return
 	}
 
+	id := w.storeWorkspaceFeedback(rw, r.Method, access.ActorID, submission.feedbackAnswer)
+	if id == "" {
+		return
+	}
+	result := map[string]any{"saved": true}
+	if submission.EmailReceipt {
+		status := "unavailable"
+		if w.feedbackReceipts != nil {
+			if err := w.feedbackReceipts.send(r, access.ActorID, id); err != nil {
+				log.Printf("workspace feedback receipt failed: %v", err)
+				status = "failed"
+			} else {
+				status = "accepted"
+			}
+		}
+		result["emailReceipt"] = status
+	}
+	rw.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(rw).Encode(result)
+}
+
+func (w *deploymentWorker) storeWorkspaceFeedback(rw http.ResponseWriter, method, actor string, answer feedbackAnswer) string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	now := time.Now().UTC()
-	if r.Method == http.MethodPost && !w.allowFormEvent("workspace-feedback/"+access.ActorID, now, 3) {
+	if method == http.MethodPost && !w.allowFormEvent("workspace-feedback/"+actor, now, 3) {
 		rw.Header().Set("Retry-After", "60")
 		jsonError(rw, 429, "rate_limited", "Please wait a minute before sending more feedback.")
-		return
+		return ""
 	}
 	path := filepath.Join(w.root, ".workspace-feedback.json")
 	responses := make([]feedbackResponse, 0)
@@ -78,33 +157,33 @@ func (w *deploymentWorker) workspaceFeedback(rw http.ResponseWriter, r *http.Req
 	}
 	if err != nil {
 		feedbackStorageError(rw, err)
-		return
+		return ""
 	}
 	rw.Header().Set("Content-Type", "application/json")
-	if r.Method == http.MethodGet {
+	if method == http.MethodGet {
 		_ = json.NewEncoder(rw).Encode(responses)
-		return
+		return ""
 	}
 	if len(responses) >= feedbackCapacity {
 		jsonError(rw, 503, "feedback_full", "The feedback inbox is full. Please try again later.")
-		return
+		return ""
 	}
 	var random [16]byte
 	if _, err := rand.Read(random[:]); err != nil {
 		feedbackStorageError(rw, err)
-		return
+		return ""
 	}
-	responses = append([]feedbackResponse{{hex.EncodeToString(random[:]), now.Format(time.RFC3339), answer}}, responses...)
+	id := hex.EncodeToString(random[:])
+	responses = append([]feedbackResponse{{id, now.Format(time.RFC3339), answer}}, responses...)
 	data, err = json.Marshal(responses)
 	if err == nil {
 		err = atomicBuilderFile(path, data)
 	}
 	if err != nil {
 		feedbackStorageError(rw, err)
-		return
+		return ""
 	}
-	rw.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(rw).Encode(map[string]bool{"saved": true})
+	return id
 }
 
 func feedbackStorageError(rw http.ResponseWriter, err error) {

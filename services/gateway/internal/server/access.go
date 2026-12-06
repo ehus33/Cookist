@@ -45,6 +45,7 @@ type deploymentAccess struct {
 	CanCheckout      bool   `json:"canCheckout"`
 	CanManageBilling bool   `json:"canManageBilling"`
 	CanConnectDomain bool   `json:"canConnectDomain,omitempty"`
+	CanEmailFeedback bool   `json:"canEmailFeedback,omitempty"`
 	BillingModel     string `json:"billingModel,omitempty"`
 }
 

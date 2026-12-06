@@ -285,6 +285,10 @@ func Run() {
 		if err != nil {
 			log.Fatal(err)
 		}
+		deployments.feedbackReceipts, err = configureFeedbackReceipts()
+		if err != nil {
+			log.Fatal(err)
+		}
 		if _, err := loadAccessPolicy(deployments.accessFile); err != nil {
 			log.Fatalf("deployment access configuration is invalid: %v", err)
 		}
