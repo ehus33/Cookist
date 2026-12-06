@@ -16,11 +16,13 @@ export const startupSections = [
   { id: 'faq', label: 'FAQ' },
 ] as const satisfies readonly StartupSection[];
 
-function block(type: 'heading' | 'text' | 'button', text: string, beside = false): PageBlock {
-  return { ...newBlock(type), text, beside };
+type StartupBlock = Pick<PageBlock, 'type' | 'text' | 'beside'> & Partial<Pick<PageBlock, 'size' | 'align'>>;
+
+function block(type: 'heading' | 'text' | 'button', text: string, beside = false): StartupBlock {
+  return { type, text, beside };
 }
 
-export function newStartupSection(id: StartupSectionId): PageBlock[] {
+function startupTemplate(id: StartupSectionId): StartupBlock[] {
   switch (id) {
     case 'hero':
       return [
@@ -69,4 +71,14 @@ export function newStartupSection(id: StartupSectionId): PageBlock[] {
     default:
       throw new RangeError(`Unknown startup section: ${id}`);
   }
+}
+
+const startupCopy = startupSections.flatMap(({ id }) => startupTemplate(id));
+
+export function isStartupCopy(type: PageBlock['type'], text: string): boolean {
+  return startupCopy.some(block => block.type === type && block.text === text);
+}
+
+export function newStartupSection(id: StartupSectionId): PageBlock[] {
+  return startupTemplate(id).map(block => ({ ...newBlock(block.type), ...block }));
 }

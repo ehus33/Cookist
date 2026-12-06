@@ -1,12 +1,28 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { api, errorMessage } from '../../shared/api';
 
+const waitlistPath = '/api/launch-waitlist';
+
 export function PrelaunchWaitlist({ children }: { children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [availability, setAvailability] = useState<'checking' | 'available' | 'unavailable' | 'error'>('checking');
   const [joined, setJoined] = useState<{ confirmationEmailEnabled: boolean } | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void api<unknown>(waitlistPath, null, { signal: controller.signal }).then(result => {
+      if (!result || typeof result !== 'object' || !('available' in result) || typeof result.available !== 'boolean') {
+        throw new Error('Unexpected waitlist availability response.');
+      }
+      if (!controller.signal.aborted) setAvailability(result.available ? 'available' : 'unavailable');
+    }).catch(() => {
+      if (!controller.signal.aborted) setAvailability('error');
+    });
+    return () => controller.abort();
+  }, []);
 
   async function join(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -15,7 +31,7 @@ export function PrelaunchWaitlist({ children }: { children: ReactNode }) {
     setPending(true);
     setError('');
     try {
-      const result = await api<unknown>('/api/launch-waitlist', null, { method: 'POST', body: {
+      const result = await api<unknown>(waitlistPath, null, { method: 'POST', body: {
         email: String(form.get('email') ?? '').trim(), consent: form.get('consent') === 'yes',
       } });
       if (!result || typeof result !== 'object' || !('joined' in result) || result.joined !== true ||
@@ -38,9 +54,13 @@ export function PrelaunchWaitlist({ children }: { children: ReactNode }) {
         ? 'If this is your first signup, check your inbox for a confirmation. Your place is saved even if the email doesn’t arrive.'
         : 'No confirmation email is sent from this instance.'}</p>
       {children}
-    </> : <button type="button" className="auth-cta" aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}>
+    </> : availability === 'available' ? <button type="button" className="auth-cta" aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}>
       Join the waitlist
-    </button>}
+    </button> : <p role="status">{{
+      checking: 'Checking waitlist availability…',
+      unavailable: 'The launch waitlist is not available right now.',
+      error: 'Could not check waitlist availability. Refresh the page to try again.',
+    }[availability]}</p>}
     <dialog ref={dialog} className="launch-signup-dialog" aria-labelledby="launch-waitlist-title">
       <form method="dialog">
         <button type="submit" className="launch-signup-close">Close waitlist</button>

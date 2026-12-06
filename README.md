@@ -960,7 +960,9 @@ page, the mascot pets a visiting cat; reduced-motion mode shows a still pose.
 Enable the countdown waitlist by setting `COOKIST_LAUNCH_WAITLIST_ROOT` to a
 private, persistent absolute path (for Compose, `/app/deployments/.launch-waitlist`)
 and `COOKIST_PUBLIC_ORIGIN` to the exact HTTPS portal origin. Forward
-`POST /api/launch-waitlist` to the gateway. Run a single gateway writer for
+`GET /api/launch-waitlist` (availability) and `POST /api/launch-waitlist` (signup)
+to the gateway. Without storage configured, the countdown shows an unavailable
+message instead of offering the signup form. Run a single gateway writer for
 that directory and restrict filesystem access to operators. Each address is
 stored once, with consent and the signup time. This list is separate from builder
 waitlists and Cognito. To send a one-time signup receipt for each new address,

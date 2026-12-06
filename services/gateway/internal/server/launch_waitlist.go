@@ -88,9 +88,14 @@ func withLaunchWaitlist(next http.Handler, waitlist *launchWaitlist) http.Handle
 		}
 		rw.Header().Set("Cache-Control", "no-store")
 		rw.Header().Set("X-Content-Type-Options", "nosniff")
+		if r.Method == http.MethodGet {
+			rw.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(rw).Encode(map[string]bool{"available": waitlist != nil})
+			return
+		}
 		if r.Method != http.MethodPost {
-			rw.Header().Set("Allow", "POST")
-			jsonError(rw, 405, "method_not_allowed", "Use POST to join the waitlist.")
+			rw.Header().Set("Allow", "GET, POST")
+			jsonError(rw, 405, "method_not_allowed", "Use GET to check availability or POST to join the waitlist.")
 			return
 		}
 		if waitlist == nil {

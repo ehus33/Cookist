@@ -62,7 +62,7 @@ func TestCountdownWaitlistSavesOnlyConsentingVisitorsAndDeduplicatesAcrossRestar
 		method, path, source, body string
 		status                     int
 	}{
-		{"GET", launchWaitlistPath, origin, "", 405},
+		{"PUT", launchWaitlistPath, origin, "", 405},
 		{"POST", "/api/me", origin, "{}", 401},
 		{"POST", launchWaitlistPath, "https://elsewhere.example", `{"email":"visitor@example.test","consent":true}`, 403},
 		{"POST", launchWaitlistPath, origin, `{"email":"visitor@example.test","consent":false}`, 400},
@@ -90,6 +90,25 @@ func TestCountdownWaitlistSavesOnlyConsentingVisitorsAndDeduplicatesAcrossRestar
 	if err != nil || !strings.Contains(string(body), `"email":"visitor@example.test"`) ||
 		!strings.Contains(string(body), `"ageAndLaunchEmailConsent":true`) || !strings.Contains(string(body), `"createdAt":`) {
 		t.Fatalf("invalid persisted signup: %s %v", body, err)
+	}
+}
+
+func TestCountdownWaitlistReportsAvailability(t *testing.T) {
+	store, err := openLaunchWaitlist(t.TempDir(), "https://portal.example", "0.0.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, store := range []*launchWaitlist{nil, store} {
+		req := httptest.NewRequest(http.MethodGet, launchWaitlistPath, nil)
+		rec := httptest.NewRecorder()
+		withLaunchWaitlist(http.NotFoundHandler(), store).ServeHTTP(rec, req)
+		var result map[string]bool
+		err := json.Unmarshal(rec.Body.Bytes(), &result)
+		available, found := result["available"]
+		if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" ||
+			err != nil || !found || available != (store != nil) {
+			t.Fatalf("unexpected availability response: %d %s (%v)", rec.Code, rec.Body, err)
+		}
 	}
 }
 
