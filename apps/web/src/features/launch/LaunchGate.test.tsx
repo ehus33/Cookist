@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LaunchGate } from './LaunchGate';
+import { LaunchArtwork } from './LaunchArtwork';
 
 beforeEach(() => {
   const entries = new Map<string, string>();
@@ -20,6 +21,14 @@ afterEach(() => {
 });
 
 describe('LaunchGate', () => {
+  it('shows the decorative coming-soon artwork without the old labels', () => {
+    const { container } = render(<LaunchArtwork />);
+    expect(container.querySelector('.launch-art')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByText('Coming soon...')).toBeInTheDocument();
+    expect(screen.queryByText('R/01')).not.toBeInTheDocument();
+    expect(screen.queryByText('Flight test / 2027')).not.toBeInTheDocument();
+  });
+
   it.each([
     { dev: false, flag: undefined },
     { dev: true, flag: 'true' },

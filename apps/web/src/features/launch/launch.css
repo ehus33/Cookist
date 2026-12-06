@@ -16,7 +16,7 @@
 }
 .launch-brand img { align-self: center; width: 32px; height: 32px; }
 .launch-brand strong { color: var(--launch-red); font-size: 1.4rem; letter-spacing: -.045em; }
-.launch-brand span, .launch-label, .launch-countdown dt, .launch-art-index, .launch-art-label {
+.launch-brand span, .launch-label, .launch-countdown dt {
   font-size: .72rem; font-weight: 650; letter-spacing: .12em; text-transform: uppercase;
 }
 .launch-brand span, .launch-countdown dt { color: #4a4141; }
@@ -54,61 +54,33 @@
 .launch-signup-dialog h2 { margin: 0; font-size: clamp(1.7rem, 4vw, 3rem); line-height: 1.05; font-weight: 500; letter-spacing: -.04em; }
 .launch-signup-dialog .legal-footer nav { padding: 16px 0 0; }
 .launch-art {
-  position: relative; isolation: isolate; display: grid; place-items: center; overflow: clip;
+  position: relative; display: flex; align-items: center; justify-content: flex-end; overflow: clip;
   min-height: clamp(16rem, 54vw, 46rem);
-  color: #fff5eb; background: radial-gradient(ellipse at 48% 45%, #eb4350, #b80f28 72%, #960d21);
+  padding: clamp(24px, 5vw, 80px);
+  color: #fff; background: #192536 url('/launch-fantasy-scene.png') center / cover no-repeat;
 }
-.launch-art .landing-mascot { width: min(90%, 620px); overflow: hidden; }
-.launch-art-cue { position: absolute; inset: auto 0 0; height: 1px; }
-.launch-art-index, .launch-art-label { position: absolute; z-index: 1; }
-.launch-art-index { inset: 20px auto auto 20px; }
-.launch-art-label { inset: auto 20px 20px auto; }
-.launch-art-orbit {
-  position: absolute; z-index: -1; width: 86%; height: 48%;
-  border: clamp(1px, .19vw, 3px) solid #ffd0c79e; border-radius: 50%;
-  transform: rotate(-16deg);
+.launch-art-message {
+  display: block; width: 14.5ch;
+  font: 600 clamp(1.25rem, 3.5vw, 3.5rem) / 1.2 monospace;
+  text-shadow: 0 2px 16px #08111f, 0 1px 3px #08111f;
 }
-.launch-art-orbit--cross { width: 70%; transform: rotate(20deg); }
-.launch-mascot-foreground { transform-origin: 50% 50%; }
-.launch-petting-arm {
-  transform-origin: 312px 314px; transform-box: view-box;
+.launch-art-typing {
+  display: block; width: 14ch; overflow: hidden; white-space: nowrap;
+  border-right: .08em solid currentColor;
 }
-.launch-cat-step--front, .launch-cat-step--front-near { transform-origin: 407px 372px; }
-.launch-cat-step--back, .launch-cat-step--back-near { transform-origin: 457px 372px; }
-.launch-cat-tail { transform-origin: 474px 355px; }
 @media (prefers-reduced-motion: no-preference) {
-  .launch-art[data-finale] .launch-cat { transform: translateX(34%); }
-  .launch-art[data-finale] .launch-petting-arm { transform: rotate(30deg); }
-  .launch-art[data-finale="true"] .launch-cat { animation: launch-cat-arrive 1.8s ease-out forwards; }
-  .launch-art[data-finale="true"] .launch-cat-step { animation: launch-cat-step .45s ease-in-out 4; }
-  .launch-art[data-finale="true"] :is(.launch-cat-step--back, .launch-cat-step--front-near) { animation-direction: reverse; }
-  .launch-art[data-finale="true"] .launch-cat-tail { animation: launch-cat-tail .9s ease-in-out 2; }
-  .launch-art[data-finale="true"] .launch-petting-arm { animation: launch-pet 3s 1.5s ease-in-out forwards; }
-  @keyframes launch-cat-arrive { to { transform: none; } }
-  @keyframes launch-cat-step {
-    0%, 100% { transform: rotate(0); }
-    25% { transform: rotate(-15deg); }
-    75% { transform: rotate(15deg); }
-  }
-  @keyframes launch-cat-tail { 50% { transform: rotate(14deg); } }
-  @keyframes launch-pet {
-    0% { transform: rotate(30deg); }
-    23%, 62%, 100% { transform: rotate(0); }
-    42%, 81% { transform: rotate(6deg); }
+  .launch-art-typing { animation: launch-typing 5s steps(14, end) infinite; }
+  @keyframes launch-typing {
+    0% { width: 0; }
+    55%, 80% { width: 14ch; }
+    100% { width: 0; }
   }
 }
-@supports (animation-timeline: view()) and (animation-range: entry 0% entry 100%) {
-  @media (prefers-reduced-motion: no-preference) {
-    .launch-art { view-timeline-name: --launch-art; }
-    .launch-art :is(.landing-mascot-flight, .launch-mascot-foreground) {
-      animation: launch-flight auto linear both;
-      animation-timeline: --launch-art;
-      animation-range: entry 0% entry 85%;
-    }
-    @keyframes launch-flight {
-      from { transform: translate(-13%, 15%) rotate(-24deg) scale(.8); }
-      to { transform: none; }
-    }
+@media (max-width: 600px) {
+  .launch-art {
+    min-height: 28rem; align-items: flex-end; justify-content: center;
+    background-image: linear-gradient(0deg, #08111fbd, transparent 40%), url('/launch-fantasy-scene.png');
+    background-position: left center;
   }
 }
 @media (max-width: 360px) {
