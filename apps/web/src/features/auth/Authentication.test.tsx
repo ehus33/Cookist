@@ -64,8 +64,23 @@ afterEach(() => {
 
 describe('Cognito authentication', () => {
   it('does not show prelaunch registration when signup is disabled', () => {
-    render(<PrelaunchWaitlist><PrelaunchSignup /></PrelaunchWaitlist>);
+    render(<PrelaunchSignup />);
     expect(screen.queryByRole('button', { name: 'Create an account' })).not.toBeInTheDocument();
+  });
+
+  it('does not offer the waitlist form when the gateway reports it unavailable', async () => {
+    mocks.api.mockResolvedValueOnce({ available: false });
+    render(<PrelaunchWaitlist><PrelaunchSignup /></PrelaunchWaitlist>);
+    expect(screen.queryByRole('button', { name: 'Join the waitlist' })).not.toBeInTheDocument();
+    expect(await screen.findByText('The launch waitlist is not available right now.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Join the waitlist' })).not.toBeInTheDocument();
+  });
+
+  it('explains how to recover when checking waitlist availability fails', async () => {
+    mocks.api.mockRejectedValueOnce(new Error('Gateway offline'));
+    render(<PrelaunchWaitlist><PrelaunchSignup /></PrelaunchWaitlist>);
+    expect(await screen.findByText(/Could not check waitlist availability/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Join the waitlist' })).not.toBeInTheDocument();
   });
 
   it('explains unavailable account creation when the countdown shows the optional signup action', () => {
@@ -76,7 +91,9 @@ describe('Cognito authentication', () => {
 
   it('lets visitors verify a prelaunch account without starting sign-in', async () => {
     vi.stubEnv('VITE_COGNITO_SIGNUP_ENABLED', 'true');
-    mocks.api.mockRejectedValueOnce(new Error('Could not save your signup.')).mockResolvedValueOnce({ joined: true, confirmationEmailEnabled: true });
+    mocks.api.mockResolvedValueOnce({ available: true })
+      .mockRejectedValueOnce(new Error('Could not save your signup.'))
+      .mockResolvedValueOnce({ joined: true, confirmationEmailEnabled: true });
     const fetch = vi.fn()
       .mockResolvedValueOnce(Response.json({ UserConfirmed: false }))
       .mockResolvedValueOnce(Response.json({}));
@@ -86,7 +103,7 @@ describe('Cognito authentication', () => {
     waitlist.showModal = () => { waitlist.open = true; };
     waitlist.close = () => { waitlist.open = false; };
     expect(screen.queryByRole('button', { name: 'Create an account' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Join the waitlist' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Join the waitlist' }));
     fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'test@example.invalid' } });
     fireEvent.click(screen.getByRole('checkbox', { name: /agree to receive a Roolinx launch email/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Join waitlist' }));

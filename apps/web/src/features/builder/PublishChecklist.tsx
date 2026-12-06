@@ -1,5 +1,6 @@
 import { isSafeWebURL, starterCopy } from './pageBlocks';
 import type { PageBlock } from './pageBlocks';
+import { isStartupCopy } from './startupSections';
 
 export function isPaymentLink(link: string): boolean {
   return /^https:\/\/buy\.stripe\.com\/(?:test_)?[A-Za-z0-9]+$/.test(link) && link.length <= 200;
@@ -19,8 +20,10 @@ export function PublishChecklist({ pageTitle, blocks, paymentLinks, emptyContent
   const invalidLinks = [...links, ...checkout].filter(link => !link.valid);
   const testCheckouts = paymentLinks.flatMap((link, index) =>
     isPaymentLink(link) && link.startsWith('https://buy.stripe.com/test_') ? [index + 1] : []);
-  const placeholders = blocks.flatMap((block, index) =>
-    block.text.trim() === starterCopy[block.type] ? [index + 1] : []);
+  const placeholders = blocks.flatMap((block, index) => {
+    const text = block.text.trim();
+    return text === starterCopy[block.type] || isStartupCopy(block.type, text) ? [index + 1] : [];
+  });
   const forms = blocks.flatMap((block, index) =>
     block.type === 'contact' || block.type === 'waitlist' ? [{ number: index + 1, hasTitle: !!block.text.trim() }] : []);
   const untitledForms = forms.filter(form => !form.hasTitle).map(form => form.number);

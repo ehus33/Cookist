@@ -133,6 +133,18 @@ it('sends the designed element order and settings through the existing authorize
   })));
 });
 
+it('flags only unchanged startup section text in the publish checklist', () => {
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: 'New deployment' }));
+  fireEvent.click(screen.getByRole('radio', { name: /Visual builder/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add Hero section' }));
+  const checklist = within(screen.getByRole('region', { name: 'Publish checklist' }));
+  expect(checklist.getByText('Replace starter text in elements 1, 2, 3.', { exact: false })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit element 1' }));
+  fireEvent.change(screen.getByLabelText('Element text'), { target: { value: 'About our studio' } });
+  expect(checklist.getByText('Replace starter text in elements 2, 3.', { exact: false })).toBeVisible();
+});
+
 it('reuses product configuration and excludes it when the catalog is removed', async () => {
   const api = vi.spyOn(apiModule, 'api').mockImplementation(async path => path === '/api/deployment-access' ? ownerAccess : []);
   render(<App authenticatedSession={session} />);
