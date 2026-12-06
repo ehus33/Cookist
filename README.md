@@ -103,6 +103,15 @@ contains the topic, message, ID and time, not account ID or email. The inbox
 holds up to 500 responses; operators can archive it during maintenance to free
 space. Do not include personal information or credentials in a response.
 
+Optional feedback receipts are off unless the gateway has
+`COOKIST_FEEDBACK_RESEND_API_KEY` (send-only), `COOKIST_FEEDBACK_FROM` (verified
+sender address), and `COOKIST_FEEDBACK_COGNITO_DOMAIN` (the hosted domain for the
+same Cognito user pool used by the app). Use the private gateway environment for
+the API key. The checkbox starts unchecked. When selected, the gateway uses the
+signed-in user's verified address from Cognito's UserInfo endpoint (`openid email`
+scopes). Resend receives the address and a generic, one-time receipt, not the
+feedback text. A receipt failure does not undo the saved response.
+
 ## Per-site feature billing (opt-in)
 
 Set `COOKIST_FEATURE_PRODUCT_ID` to an active Stripe product in the configured

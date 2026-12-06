@@ -2,11 +2,79 @@ package server
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
+func TestWorkspaceFeedbackEmailReceipt(t *testing.T) {
+	for _, tc := range []struct {
+		name, optIn, verified, status string
+		providerStatus, expectedSends int32
+	}{
+		{"opt out", "", "true", "", 200, 0},
+		{"opt in", `,"emailReceipt":true`, `"true"`, "accepted", 200, 1},
+		{"unverified", `,"emailReceipt":true`, "false", "failed", 200, 0},
+		{"provider failure", `,"emailReceipt":true`, "true", "failed", 503, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, _ := testWorker(t)
+			const token = "Bearer fixture-token"
+			var lookups, sends atomic.Int32
+			service := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/me":
+					_, _ = rw.Write([]byte(`{"actorId":"cognito:pool:member"}`))
+				case "/oauth2/userInfo":
+					lookups.Add(1)
+					if r.Header.Get("Authorization") != token {
+						t.Error("missing user token")
+					}
+					_, _ = rw.Write([]byte(`{"sub":"member","email":"member@example.com","email_verified":` + tc.verified + `}`))
+				case "/emails":
+					sends.Add(1)
+					var msg waitlistMessage
+					if err := json.NewDecoder(r.Body).Decode(&msg); err != nil || len(msg.To) != 1 ||
+						msg.To[0] != "member@example.com" || strings.Contains(msg.Text, "Private feedback") {
+						t.Error("expected a generic receipt sent to the verified account email")
+					}
+					data, err := os.ReadFile(filepath.Join(w.root, ".workspace-feedback.json"))
+					if err != nil || !strings.Contains(string(data), "Private feedback") || strings.Contains(string(data), "member@example.com") {
+						t.Error("feedback must be saved before email and not retain the address")
+					}
+					rw.WriteHeader(int(tc.providerStatus))
+					_, _ = rw.Write([]byte(`{"id":"fixture"}`))
+				default:
+					http.NotFound(rw, r)
+				}
+			}))
+			defer service.Close()
+			w.coreURL = service.URL
+			mailer := resendMailer("fixture", "feedback@example.com")
+			mailer.apiURL = service.URL
+			w.feedbackReceipts = &feedbackReceiptMailer{mailer: mailer, userInfo: service.URL + "/oauth2/userInfo"}
+
+			r := httptest.NewRequest(http.MethodPost, workspaceFeedbackPath,
+				strings.NewReader(`{"topic":"feature","message":"Private feedback"`+tc.optIn+`}`))
+			r.Header.Set("Authorization", token)
+			rec := httptest.NewRecorder()
+			w.ServeHTTP(rec, r)
+			var result struct {
+				Saved   bool   `json:"saved"`
+				Receipt string `json:"emailReceipt"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != 201 ||
+				!result.Saved || result.Receipt != tc.status || sends.Load() != tc.expectedSends ||
+				(tc.optIn == "" && lookups.Load() != 0) || (tc.optIn != "" && lookups.Load() != 1) {
+				t.Fatalf("unexpected result: HTTP %d, body %s, lookups %d, sends %d", rec.Code, rec.Body, lookups.Load(), sends.Load())
+			}
+		})
+	}
+}
 func TestWorkspaceFeedbackStoresResponsesForPlatformOwner(t *testing.T) {
 	w, core := testWorker(t)
 	gateway, err := newGateway(core.URL, t.TempDir(), nil, w)

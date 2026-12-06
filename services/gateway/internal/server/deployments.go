@@ -81,6 +81,7 @@ type deploymentWorker struct {
 	featureProduct                           string
 	publicOrigin                             string
 	waitlistEmail                            *waitlistMailer
+	feedbackReceipts                         *feedbackReceiptMailer
 	customDomains                            bool
 	domainResolver                           domainDNS
 	domainHTTPSProbe                         func(context.Context, string, string) bool
@@ -198,6 +199,7 @@ func (w *deploymentWorker) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("Content-Type", "application/json")
 		rw.Header().Set("Cache-Control", "no-store")
 		access.CanConnectDomain = w.customDomains && access.CanCreate && (access.Role == "platform_owner" || access.Role == "customer_admin")
+		access.CanEmailFeedback = w.feedbackReceipts != nil
 		_ = json.NewEncoder(rw).Encode(access)
 		return
 	}

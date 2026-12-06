@@ -6,8 +6,8 @@ import { WorkspaceFeedback } from './WorkspaceFeedback';
 const session = { actorId: 'owner', token: 'test' };
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-function open(canReview: boolean) {
-  render(<WorkspaceFeedback session={session} canReview={canReview} />);
+function open(canReview: boolean, canEmail = false) {
+  render(<WorkspaceFeedback session={session} canReview={canReview} canEmail={canEmail} />);
   const dialog = screen.getByRole('dialog', { hidden: true });
   if (!(dialog instanceof HTMLDialogElement)) throw new Error('Expected a feedback dialog.');
   dialog.showModal = () => { dialog.setAttribute('open', ''); };
@@ -48,4 +48,22 @@ it('keeps the draft when storage fails and allows retry', async () => {
   expect(input).toHaveValue('Make the builder easier to navigate');
   fireEvent.click(send);
   expect(await screen.findByText('Thanks. Your feedback was saved.')).toBeVisible();
+});
+
+it.each([
+  ['accepted', /confirmation is on its way/],
+  ['failed', /there’s no need to resubmit/],
+])('saves opted-in feedback and reports receipt status %s independently', async (emailReceipt, notice) => {
+  const api = vi.spyOn(apiModule, 'api').mockResolvedValue({ saved: true, emailReceipt });
+  open(false, true);
+  const checkbox = screen.getByRole('checkbox', { name: /email a one-time confirmation/i });
+  expect(checkbox).not.toBeChecked();
+  fireEvent.click(checkbox);
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'other' } });
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Feedback' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }));
+  expect(await screen.findByText(notice)).toBeVisible();
+  expect(screen.getByText('Thanks. Your feedback was saved.')).toBeVisible();
+  expect(api).toHaveBeenCalledWith('/api/workspace-feedback', session,
+    { method: 'POST', body: { topic: 'other', message: 'Feedback', emailReceipt: true } });
 });

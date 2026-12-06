@@ -21,12 +21,14 @@ function isFeedback(value: unknown): value is Response {
     && 'createdAt' in value && typeof value.createdAt === 'string' && Number.isFinite(Date.parse(value.createdAt));
 }
 
-export function WorkspaceFeedback({ session, canReview }: { session: Session; canReview: boolean }) {
+export function WorkspaceFeedback({ session, canReview, canEmail = false }: { session: Session; canReview: boolean; canEmail?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
   const [topic, setTopic] = useState<Topic | ''>('');
   const [message, setMessage] = useState('');
   const [sent, setSent] = useState(false);
+  const [emailReceipt, setEmailReceipt] = useState(false);
+  const [receiptNotice, setReceiptNotice] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [responses, setResponses] = useState<Response[] | null>(null);
@@ -37,6 +39,7 @@ export function WorkspaceFeedback({ session, canReview }: { session: Session; ca
     setResponses(null);
     setError('');
     setSent(false);
+    setReceiptNotice('');
     dialog.current?.showModal();
   }
 
@@ -46,11 +49,20 @@ export function WorkspaceFeedback({ session, canReview }: { session: Session; ca
     setPending(true);
     setError('');
     try {
-      const result = await api<unknown>(path, session, { method: 'POST', body: { topic, message: message.trim() } });
+      const requestReceipt = canEmail && emailReceipt;
+      const result = await api<unknown>(path, session, {
+        method: 'POST', body: { topic, message: message.trim(), ...(requestReceipt ? { emailReceipt: true } : {}) },
+      });
       if (!result || typeof result !== 'object' || !('saved' in result) || result.saved !== true) {
         throw new Error('The server did not confirm that your feedback was saved.');
       }
       setSent(true);
+      setReceiptNotice(requestReceipt
+        ? 'emailReceipt' in result && result.emailReceipt === 'accepted'
+          ? 'A confirmation is on its way to your account email.'
+          : 'We couldn’t confirm that the email was sent. Your feedback is saved; there’s no need to resubmit.'
+        : '');
+      setEmailReceipt(false);
       setMessage('');
       setTopic('');
     } catch (cause) {
@@ -99,7 +111,7 @@ export function WorkspaceFeedback({ session, canReview }: { session: Session; ca
         </ul> : responses && <p>No feedback yet.</p>}
         <button type="button" className="secondary" disabled={pending} onClick={() => void load()}>Refresh inbox</button>
         <button type="button" className="secondary" disabled={pending} onClick={() => { setReview(false); setError(''); }}>Back to feedback</button>
-      </> : sent ? <p role="status">Thanks. Your feedback was saved.</p> : <form onSubmit={event => void submit(event)}>
+      </> : sent ? <div role="status"><p>Thanks. Your feedback was saved.</p>{receiptNotice && <p>{receiptNotice}</p>}</div> : <form onSubmit={event => void submit(event)}>
         <p>Tell us what to build next or what could work better. Please don’t include personal information or credentials.</p>
         <label>What would you like to share?
           <select value={topic} required disabled={pending} onChange={event => {
@@ -113,6 +125,10 @@ export function WorkspaceFeedback({ session, canReview }: { session: Session; ca
         </label>
         {topic && <label>{topics[topic].prompt}
           <textarea value={message} rows={5} maxLength={2000} required disabled={pending} onChange={event => setMessage(event.target.value)} />
+        </label>}
+        {canEmail && <label className="workspace-feedback-opt-in">
+          <input type="checkbox" checked={emailReceipt} disabled={pending} onChange={event => setEmailReceipt(event.target.checked)} />
+          Email a one-time confirmation to my verified account address
         </label>}
         <button type="submit" disabled={!topic || !message.trim() || pending}>{pending ? 'Sending...' : 'Send feedback'}</button>
       </form>}
