@@ -26,6 +26,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .deployment-list { display: grid; gap: 12px; padding: 0; margin: 24px 0; list-style: none; }
 .deployment-list li { display: grid; gap: 5px; padding: 12px; border: 1px solid #dfe1da; border-radius: 8px; }
 .deployment-list span, .deployment-list small { color: #64675c; }
+.deployment-list .domain-steps { display: grid; gap: 12px; padding-inline-start: 1.5rem; }
+.deployment-list .domain-steps li { display: list-item; padding: 0; border: 0; overflow-wrap: anywhere; }
+.domain-steps p { margin: 4px 0 0; }
 .deployment-form { display: grid; gap: 18px; margin-top: 32px; }
 .deployment-form h3, .deployment-form p { margin: 0; }
 .deployment-form label:not(.template-choice) { display: grid; gap: 7px; font-weight: 600; }

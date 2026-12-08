@@ -85,7 +85,7 @@ type deploymentWorker struct {
 	feedbackReceipts                         *feedbackReceiptMailer
 	customDomains                            bool
 	domainResolver                           domainDNS
-	domainHTTPSProbe                         func(context.Context, string, string) bool
+	domainHTTPSProbe                         func(context.Context, string, string) string
 	formRates                                map[string]submissionRate
 	client                                   *http.Client
 	mu                                       sync.Mutex

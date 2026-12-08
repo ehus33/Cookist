@@ -180,7 +180,12 @@ Use a reviewed in-place plan, coordinate with the worker so no other operation c
 run against that state, and stop if the plan includes any unrelated resource
 changes. Keep the ACM validation record for renewals. Once the distribution is
 deployed, the customer adds the CNAME and selects **Check domain status**.
-Cookist checks DNS and HTTPS, then shows the branded link. This pilot does not
+The setup panel shows the last check time and separate ownership, routing, and
+HTTPS steps. If a check fails, follow the first pending step: check the TXT
+name/value or DNS-only CNAME target, retry an unavailable DNS/HTTPS check before
+changing records, or ask the operator to verify the ACM certificate and
+CloudFront alias. The branded link is shown only after a successful check;
+use **Open site** as a fallback while recovering. This pilot does not
 automate certificate or alias changes or add AWS permissions. To remove/change a
 hostname, coordinate DNS, the Terraform alias/certificate, and removal of the
 site's `custom-domain.json` with the operator; remove the CNAME before deleting

@@ -11,11 +11,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('shows custom DNS instructions while keeping the preview link and waits for HTTPS', async () => {
+it('guides custom domain setup and recovers from DNS and HTTPS failures', async () => {
   const id = 'a'.repeat(32);
   const site = { id, name: 'Business', region: 'us-west-2', status: 'ready', url: 'https://example.cloudfront.net' };
   const dns = { hostname: 'www.example.com', txtName: '_cookist.www.example.com', txtValue: 'b'.repeat(32), cnameTarget: 'example.cloudfront.net' };
   let configured = false;
+  let check = 0;
+  const checkedAt = '2026-12-07T19:38:00Z';
   const api = vi.spyOn(apiModule, 'api').mockImplementation(async (path, _, options) => {
     if (path === '/api/deployment-access') return { ...ownerAccess, canConnectDomain: true };
     if (path === '/api/deployments') return [site];
@@ -24,7 +26,15 @@ it('shows custom DNS instructions while keeping the preview link and waits for H
         configured = true;
         return { ...dns, status: 'awaiting_verification' };
       }
-      return configured ? { ...dns, status: 'live' } : { status: 'not_configured' };
+      if (!configured) return { status: 'not_configured' };
+      switch (++check) {
+        case 1: return { ...dns, checkedAt, status: 'awaiting_verification', issue: 'txt_mismatch' };
+        case 2: return { ...dns, checkedAt, status: 'awaiting_dns', issue: 'cname_mismatch' };
+        case 3: return { ...dns, checkedAt, status: 'awaiting_https', issue: 'certificate_unverified' };
+        case 4: return { ...dns, checkedAt, status: 'live' };
+        case 5: throw new Error('Unable to check domain.');
+        default: return { ...dns, checkedAt, status: 'awaiting_dns', issue: 'dns_unavailable' };
+      }
     }
     throw new Error(`Unexpected request: ${path}`);
   });
@@ -38,8 +48,23 @@ it('shows custom DNS instructions while keeping the preview link and waits for H
   }));
   expect(screen.getByRole('link', { name: 'Open site' })).toHaveAttribute('href', site.url);
   expect(screen.queryByRole('link', { name: 'Open custom domain' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Check domain status' }));
+  const recheck = () => fireEvent.click(screen.getByRole('button', { name: 'Check domain status' }));
+  recheck();
+  expect(await screen.findByText(/TXT record was found, but its value does not match/)).toBeVisible();
+  expect(screen.getByText(/Last checked/).querySelector('time')).toHaveAttribute('datetime', checkedAt);
+  recheck();
+  expect(await screen.findByText(/CNAME does not point to this site/)).toBeVisible();
+  recheck();
+  expect(await screen.findByText(/issued ACM certificate is in us-east-1/)).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Open custom domain' })).not.toBeInTheDocument();
+  recheck();
   expect(await screen.findByRole('link', { name: 'Open custom domain' })).toHaveAttribute('href', 'https://www.example.com');
+  recheck();
+  expect(await screen.findByText(/Showing the last result/)).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Open custom domain' })).not.toBeInTheDocument();
+  recheck();
+  expect(await screen.findByText(/does not mean a record is missing/)).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Open site' })).toHaveAttribute('href', site.url);
 });
 
 it('explains missing membership without claiming Stripe checkout is unavailable', async () => {
