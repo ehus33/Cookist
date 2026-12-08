@@ -167,7 +167,11 @@ func validateBuilderDraft(req deploymentRequest) error {
 }
 
 func atomicBuilderFile(filename string, data []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(filename), "."+filepath.Base(filename)+"-*")
+	return atomicBuilderFileIn(filename, data, filepath.Dir(filename))
+}
+
+func atomicBuilderFileIn(filename string, data []byte, tempDir string) error {
+	f, err := os.CreateTemp(tempDir, "."+filepath.Base(filename)+"-*")
 	if err != nil {
 		return err
 	}
@@ -258,6 +262,36 @@ func (w *deploymentWorker) builderDesignRoute(rw http.ResponseWriter, r *http.Re
 	return true
 }
 
+func builderDraftOwner(access deploymentAccess) string {
+	identity, _ := json.Marshal([]string{access.TenantID, access.ActorID})
+	return fmt.Sprintf("%x", sha256.Sum256(identity))
+}
+
+func (w *deploymentWorker) checkDraftTarget(rw http.ResponseWriter, access deploymentAccess, id string) bool {
+	if id == "" {
+		return true
+	}
+	d, err := readDeployment(filepath.Join(w.root, id), id)
+	if err == nil {
+		d, err = w.ownedDeployment(d)
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		jsonError(rw, 404, "not_found", "The draft edit target was not found.")
+		return false
+	}
+	if err == nil {
+		err = access.check("list", &d)
+	}
+	if err == nil {
+		err = access.check("create", &d)
+	}
+	if err != nil {
+		builderAccessError(rw, err)
+		return false
+	}
+	return true
+}
+
 func (w *deploymentWorker) builderDraft(rw http.ResponseWriter, r *http.Request, access deploymentAccess) {
 	if access.ActorID == "" {
 		jsonError(rw, 401, "unauthorized", "Sign in to save builder drafts.")
@@ -268,10 +302,8 @@ func (w *deploymentWorker) builderDraft(rw http.ResponseWriter, r *http.Request,
 		jsonError(rw, 405, "method_not_allowed", "Use GET, PUT or DELETE.")
 		return
 	}
-	identity, _ := json.Marshal([]string{access.TenantID, access.ActorID})
-	digest := sha256.Sum256(identity)
 	dir := filepath.Join(w.root, ".drafts")
-	filename := filepath.Join(dir, fmt.Sprintf("%x.json", digest))
+	filename := filepath.Join(dir, builderDraftOwner(access)+".json")
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	switch r.Method {
@@ -313,25 +345,8 @@ func (w *deploymentWorker) builderDraft(rw http.ResponseWriter, r *http.Request,
 		if req.Blocks == nil {
 			req.Blocks = []pageBlock{}
 		}
-		if req.DraftDeploymentID != "" {
-			d, err := readDeployment(filepath.Join(w.root, req.DraftDeploymentID), req.DraftDeploymentID)
-			if err == nil {
-				d, err = w.ownedDeployment(d)
-			}
-			if errors.Is(err, os.ErrNotExist) {
-				jsonError(rw, 404, "not_found", "The draft edit target was not found.")
-				return
-			}
-			if err == nil {
-				err = access.check("list", &d)
-			}
-			if err == nil {
-				err = access.check("create", &d)
-			}
-			if err != nil {
-				builderAccessError(rw, err)
-				return
-			}
+		if !w.checkDraftTarget(rw, access, req.DraftDeploymentID) {
+			return
 		}
 		data, err := json.Marshal(req)
 		if err == nil {

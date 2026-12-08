@@ -10,6 +10,7 @@ type ShareLink = { source: string; campaign: string; url: string };
 type CampaignLinks = { canCreate: boolean; links: ShareLink[] };
 type Report = { today: string; days: Record<string, Record<string, Counts>>; campaignLinks?: CampaignLinks };
 type ReportState = { report: Report } | { error: string };
+export type CampaignLeadFilter = { tag: string; start: string; end: string };
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const campaignPattern = /^(?:[a-z0-9][a-z0-9_-]{0,39})?\/(?:[a-z0-9][a-z0-9_-]{0,39})?$/;
 const tagPattern = /^[a-z0-9][a-z0-9_-]{0,39}$/;
@@ -58,11 +59,70 @@ function ratio({ views, signups }: Counts) {
   return views === 0 ? '—' : `${(100 * signups / views).toFixed(1)}%`;
 }
 
-function CampaignName({ tag }: { tag: string }) {
-  if (tag === '/') return <>Untagged</>;
-  if (tag === '_other') return <>Other campaigns</>;
+export function campaignLabel(tag: string) {
+  if (tag === '/') return 'Unattributed';
+  if (tag === '_other') return 'Other campaigns';
   const [source, campaign] = tag.split('/');
-  return <>{source || 'No source'} / {campaign || 'No campaign'}</>;
+  return `${source || 'No source'} / ${campaign || 'No campaign'}`;
+}
+
+function reportingDays(today: string, length: number) {
+  return Array.from({ length }, (_, offset) =>
+    new Date(Date.parse(today) - offset * 86400000).toISOString().slice(0, 10));
+}
+
+function rankedCampaigns(report: Report, dates: string[]) {
+  const campaigns = new Map<string, Totals>();
+  for (const date of dates) {
+    for (const [tag, counts] of Object.entries(report.days[date] ?? {})) {
+      const current = campaigns.get(tag);
+      campaigns.set(tag, sum(current ? [current, counts] : [counts]));
+    }
+  }
+  return [...campaigns].sort(([aTag, a], [bTag, b]) =>
+    (b.signups + b.contacts) - (a.signups + a.contacts)
+    || b.views - a.views || b.clicks - a.clicks || aTag.localeCompare(bTag));
+}
+
+function Scorecard({ report, onViewLeads }: { report: Report; onViewLeads?: (filter: CampaignLeadFilter) => void }) {
+  const dates = reportingDays(report.today, 7);
+  const start = dates[dates.length - 1];
+  const ranked = new Map(rankedCampaigns(report, dates));
+  const total = sum([...ranked.values()]);
+  const submissions = total.signups + total.contacts;
+  const rows = [...ranked].filter(([tag]) => tag !== '/' && tag !== '_other');
+  rows.push(['/', ranked.get('/') ?? sum([])]);
+  const overflow = ranked.get('_other');
+  if (overflow) rows.push(['_other', overflow]);
+
+  return <>
+    <p>Last 7 days (UTC): <time dateTime={start}>{shortDate.format(Date.parse(start))}</time> to{' '}
+      <time dateTime={report.today}>{shortDate.format(Date.parse(report.today))}</time></p>
+    <dl className="launch-metrics">
+      <div><dt>Page views</dt><dd>{total.views.toLocaleString()}</dd></div>
+      <div><dt>Submissions</dt><dd>{submissions.toLocaleString()}</dd></div>
+      <div><dt>Submission rate</dt><dd>{ratio({ views: total.views, signups: submissions })}</dd></div>
+    </dl>
+    <p>Submission rate is saved contact messages and waitlist signups divided by recorded page views, not unique visitors. Tracking gaps or later submissions can skew it.</p>
+    <table className="launch-scorecard-table">
+      <caption>Campaign comparison</caption>
+      <thead><tr><th scope="col">Source / campaign</th><th scope="col">Views</th><th scope="col">Submissions</th><th scope="col">Rate</th></tr></thead>
+      <tbody>{rows.map(([tag, counts]) => {
+        const label = campaignLabel(tag);
+        const count = counts.signups + counts.contacts;
+        return <tr key={tag}>
+          <th scope="row">{label}
+            {onViewLeads && tag !== '_other' && count > 0 &&
+              <button type="button" className="secondary" aria-label={`View leads for ${label}`}
+                onClick={() => onViewLeads({ tag, start, end: report.today })}>View leads</button>}
+          </th>
+          <td>{counts.views.toLocaleString()}</td><td>{count.toLocaleString()}</td>
+          <td>{ratio({ views: counts.views, signups: count })}</td>
+        </tr>;
+      })}</tbody>
+    </table>
+    {overflow && <p>Other campaigns combines activity beyond the daily campaign limit and cannot be opened as a single inbox filter.</p>}
+  </>;
 }
 
 function DailyChart({ daily, metric, label }: { daily: DailyCounts[]; metric: keyof Counts; label: string }) {
@@ -144,10 +204,8 @@ function CampaignLink({ siteUrl, initialLinks, deploymentId, session }: {
 
 function AnalyticsReport({ report }: { report: Report }) {
   const today = Date.parse(report.today);
-  const daily = Array.from({ length: 30 }, (_, offset) => {
-    const date = new Date(today - offset * 86400000).toISOString().slice(0, 10);
-    return { date, ...sum(Object.values(report.days[date] ?? {})) };
-  });
+  const dates = reportingDays(report.today, 30);
+  const daily = dates.map(date => ({ date, ...sum(Object.values(report.days[date] ?? {})) }));
   const total = sum(daily);
   if (!total.views && !total.signups && !total.clicks && !total.contacts) {
     return <div className="launch-empty">
@@ -155,16 +213,7 @@ function AnalyticsReport({ report }: { report: Report }) {
       <p>Share a tracked link to count redirects. To track page views and attribute form submissions to campaigns, publish or republish a builder page with a contact or waitlist form.</p>
     </div>;
   }
-  const campaigns = new Map<string, Counts>();
-  for (const day of daily) {
-    for (const [tag, counts] of Object.entries(report.days[day.date] ?? {})) {
-      const current = campaigns.get(tag);
-      campaigns.set(tag, current ? sum([current, counts]) : counts);
-    }
-  }
-  const ranked = [...campaigns].sort(([aTag, a], [bTag, b]) =>
-    (b.signups + (b.contacts ?? 0)) - (a.signups + (a.contacts ?? 0))
-    || b.views - a.views || (b.clicks ?? 0) - (a.clicks ?? 0) || aTag.localeCompare(bTag));
+  const ranked = rankedCampaigns(report, dates);
   const top = ranked.filter(([tag]) => tag !== '/' && tag !== '_other').slice(0, 3);
   const chronological = [...daily].reverse();
   return <>
@@ -187,7 +236,7 @@ function AnalyticsReport({ report }: { report: Report }) {
     <div className="launch-top-campaigns">
       <h4>Top campaigns</h4>
       {top.length ? <ol>{top.map(([tag, counts]) => <li key={tag}>
-        <strong><CampaignName tag={tag} /></strong>
+        <strong>{campaignLabel(tag)}</strong>
         <span>{(counts.clicks ?? 0).toLocaleString()} redirect clicks · {(counts.contacts ?? 0).toLocaleString()} {counts.contacts === 1 ? 'contact submission' : 'contact submissions'} · {counts.signups.toLocaleString()} {counts.signups === 1 ? 'signup' : 'signups'} · {counts.views.toLocaleString()} {counts.views === 1 ? 'view' : 'views'} · {ratio(counts)} waitlist conversion</span>
       </li>)}</ol> : <p>No tagged campaign activity yet.</p>}
     </div>
@@ -206,14 +255,16 @@ function AnalyticsReport({ report }: { report: Report }) {
       <table>
         <thead><tr><th scope="col">Source / campaign</th><th scope="col">Redirect clicks</th><th scope="col">Views</th><th scope="col">Contact submissions</th><th scope="col">Waitlist signups</th><th scope="col">Waitlist conversion</th></tr></thead>
         <tbody>{ranked.map(([tag, counts]) => <tr key={tag}>
-          <th scope="row"><CampaignName tag={tag} /></th><td>{counts.clicks ?? 0}</td><td>{counts.views}</td><td>{counts.contacts ?? 0}</td><td>{counts.signups}</td><td>{ratio(counts)}</td>
+          <th scope="row">{campaignLabel(tag)}</th><td>{counts.clicks ?? 0}</td><td>{counts.views}</td><td>{counts.contacts ?? 0}</td><td>{counts.signups}</td><td>{ratio(counts)}</td>
         </tr>)}</tbody>
       </table>
     </details>
   </>;
 }
 
-export function LaunchAnalytics({ deploymentId, session, siteUrl }: { deploymentId: string; session: Session; siteUrl?: string }) {
+export function LaunchAnalytics({ deploymentId, session, siteUrl, onViewLeads }: {
+  deploymentId: string; session: Session; siteUrl?: string; onViewLeads?: (filter: CampaignLeadFilter) => void;
+}) {
   const [state, setState] = useState<ReportState | null>(null);
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
@@ -232,7 +283,7 @@ export function LaunchAnalytics({ deploymentId, session, siteUrl }: { deployment
     {siteUrl && <FirstPublish deploymentId={deploymentId} session={session} siteUrl={siteUrl}
       campaignReady={!!state && 'report' in state} />}
     <div className="launch-analytics-heading">
-      <h3>Last 30 days</h3>
+      <h3>Launch scorecard</h3>
       <button type="button" className="secondary" disabled={!state} onClick={() => {
         setState(null);
         setRefresh(current => current + 1);
@@ -240,7 +291,11 @@ export function LaunchAnalytics({ deploymentId, session, siteUrl }: { deployment
     </div>
     {!state ? <p role="status">Loading launch analytics...</p> : 'error' in state
       ? <p role="alert">{state.error}</p> : <>
-        <AnalyticsReport report={state.report} />
+        <Scorecard report={state.report} onViewLeads={onViewLeads} />
+        <details>
+          <summary>30-day analytics</summary>
+          <AnalyticsReport report={state.report} />
+        </details>
         {siteUrl && <CampaignLink siteUrl={siteUrl} initialLinks={state.report.campaignLinks} deploymentId={deploymentId} session={session} />}
       </>}
   </section>;

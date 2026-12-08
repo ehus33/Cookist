@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -98,6 +99,133 @@ func TestLeadFormsPersistPrivateInboxAndDelete(t *testing.T) {
 	w.ServeHTTP(rec, r)
 	if rec.Code != 200 {
 		t.Fatalf("delete failed: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestLeadFollowUpPersistsWithoutChangingSubmission(t *testing.T) {
+	w, _ := testWorker(t)
+	d := leadFixture(t, w)
+	values := url.Values{"name": {"Visitor"}, "email": {"visitor@example.com"}, "message": {"Please send details"}, "consent": {"yes"}}
+	if rec := sendLead(w, d, "contact", d.URL, values); rec.Code != 201 {
+		t.Fatalf("submission failed: %d", rec.Code)
+	}
+	inbox := filepath.Join(w.root, d.ID, "submissions")
+	leads, err := readLeadInbox(inbox)
+	if err != nil || len(leads) != 1 || leads[0].FollowUp != nil {
+		t.Fatalf("expected one legacy-compatible lead without follow-up: %v", err)
+	}
+	original := leads[0]
+	path := "/api/deployments/" + d.ID + "/submissions/" + original.ID
+	update := func(body string) int {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPatch, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer owner")
+		w.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	valid := `{"status":"contacted","note":"  Sent a reply.  "}`
+	denied := httptest.NewRecorder()
+	w.submissionsRoute(denied, httptest.NewRequest(http.MethodPatch, path, strings.NewReader(valid)),
+		deploymentAccess{ActorID: "outsider", TenantID: "other", Role: "customer_admin", CanDelete: true})
+	if denied.Code != 404 {
+		t.Fatalf("cross-tenant update: %d", denied.Code)
+	}
+	for _, invalid := range []string{
+		`{"status":"unknown","note":""}`,
+		`{"status":"closed"}`,
+		`{"status":"closed","note":"","email":"other@example.com"}`,
+		`{"status":"closed","note":""} {}`,
+		`{"status":"closed","note":"` + strings.Repeat("a", 1001) + `"}`,
+	} {
+		if got := update(invalid); got != 400 {
+			t.Fatalf("invalid update: %d", got)
+		}
+	}
+	if got := update(valid); got != 200 {
+		t.Fatalf("follow-up update: %d", got)
+	}
+	filename := filepath.Join(inbox, original.ID+".json")
+	saved, err := readLead(filename, original.ID)
+	if err != nil || saved.FollowUp == nil || *saved.FollowUp != (leadFollowUp{Status: "contacted", Note: "Sent a reply."}) {
+		t.Fatalf("follow-up not saved: %v", err)
+	}
+	saved.FollowUp = nil
+	if saved != original {
+		t.Fatal("follow-up update changed the original submission")
+	}
+	if got := update(`{"status":"closed","note":""}`); got != 200 {
+		t.Fatalf("clear note: %d", got)
+	}
+	saved, err = readLead(filename, original.ID)
+	if err != nil || saved.FollowUp == nil || *saved.FollowUp != (leadFollowUp{Status: "closed"}) {
+		t.Fatalf("cleared note not saved: %v", err)
+	}
+	if err := os.Remove(filename); err != nil {
+		t.Fatal(err)
+	}
+	if got := update(valid); got != 404 {
+		t.Fatalf("deleted submission brought back: %d", got)
+	}
+}
+
+func TestLeadAlertsAreOptInBoundedAndDoNotExposeSubmissions(t *testing.T) {
+	w, _ := testWorker(t)
+	d := leadFixture(t, w)
+	values := url.Values{"name": {"Private Person"}, "email": {"private@example.com"}, "message": {"Private message"}, "consent": {"yes"}}
+	t.Setenv("COOKIST_LEAD_ALERT_RESEND_API_KEY", "")
+	t.Setenv("COOKIST_LEAD_ALERT_FROM", "")
+	t.Setenv("COOKIST_LEAD_ALERT_RECIPIENTS", "")
+	if alerts, err := configureLeadAlerts(); err != nil || alerts != nil {
+		t.Fatalf("blank config should disable alerts: %v", err)
+	}
+	t.Setenv("COOKIST_LEAD_ALERT_RESEND_API_KEY", "fixture")
+	t.Setenv("COOKIST_LEAD_ALERT_FROM", "sender@example.com")
+	t.Setenv("COOKIST_LEAD_ALERT_RECIPIENTS", `{"`+d.ID+`":"approved@example.com"}`)
+	alerts, err := configureLeadAlerts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	deliveries := make(chan waitlistMessage, 6)
+	mailServer := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		var message waitlistMessage
+		if r.URL.Path != "/emails" || json.NewDecoder(r.Body).Decode(&message) != nil {
+			t.Error("invalid email request")
+		}
+		deliveries <- message
+		rw.WriteHeader(503)
+	}))
+	defer mailServer.Close()
+	alerts.mailer.apiURL = mailServer.URL
+	w.leadAlerts = alerts
+	if w.prepareLeadAlert(strings.Repeat("c", 32), "unconfigured") != nil {
+		t.Fatal("unexpected alert for unconfigured site")
+	}
+	testForm := httptest.NewRequest("POST", "/forms/"+d.ID+"/contact", strings.NewReader(values.Encode()))
+	testForm.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	testForm.Header.Set("Origin", d.URL)
+	testReceipt := httptest.NewRecorder()
+	w.processSubmission(testReceipt, testForm, true)
+	if testReceipt.Code != 200 || len(deliveries) != 0 {
+		t.Fatalf("test lead changed alert delivery: HTTP %d, %d alerts", testReceipt.Code, len(deliveries))
+	}
+	for range 6 {
+		if rec := sendLead(w, d, "contact", d.URL, values); rec.Code != 201 {
+			t.Fatalf("email failure blocked submission: %d", rec.Code)
+		}
+	}
+	if len(deliveries) != 5 {
+		t.Fatalf("expected five alerts, got %d", len(deliveries))
+	}
+	close(deliveries)
+	for alert := range deliveries {
+		if len(alert.To) != 1 || alert.To[0] != "approved@example.com" ||
+			strings.Contains(strings.ToLower(alert.Subject+alert.Text), "private") {
+			t.Fatal("alert used an unapproved inbox or contained private lead data")
+		}
+	}
+	leads, err := readLeadInbox(filepath.Join(w.root, d.ID, "submissions"))
+	if err != nil || len(leads) != 6 {
+		t.Fatalf("expected all six leads saved: %v", err)
 	}
 }
 

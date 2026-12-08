@@ -166,7 +166,7 @@ it('submits the selected business site and displays its deployment status', asyn
   })));
   expect(await screen.findByText('eu-west-1 — running')).toBeInTheDocument();
   expect(screen.getByText('Style: warm')).toBeInTheDocument();
-  expect(screen.getByRole('status')).toHaveTextContent('Deployment started');
+  expect(screen.getByText(/Deployment started/)).toHaveAttribute('role', 'status');
 });
 
 it('previews every style without switching templates or interpreting business text as HTML', () => {
@@ -235,7 +235,7 @@ it('requires confirmation and starts deletion only for completed deployments', a
   await waitFor(() => expect(api).toHaveBeenCalledWith('/api/deployments/ready', session, { method: 'DELETE' }));
   expect(await screen.findByText('us-west-2 — deleting')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Delete Shop' })).not.toBeInTheDocument();
-  expect(screen.getByRole('status')).toHaveTextContent('Resource deletion started');
+  expect(screen.getByText(/Resource deletion started/)).toHaveAttribute('role', 'status');
 });
 
 it('shows cleanup errors without removing the deployment and allows retry confirmation', async () => {

@@ -13,6 +13,7 @@ import type { PageBlock } from '../features/builder/pageBlocks';
 import '../../../../services/gateway/assets/site_styles.css';
 import { SiteBilling, SiteBillingAccounts } from '../features/billing/SiteBilling';
 import { SiteDomain } from '../features/domains/SiteDomain';
+import { DeploymentAlerts, deploymentAnchor, type AlertDeployment } from '../features/deployments/DeploymentAlerts';
 
 type DeploymentTemplate = 'blank' | 'business' | 'storefront' | 'builder';
 type ProductDraft = { id: number; name: string; description: string; price: string; paymentLink: string };
@@ -36,8 +37,16 @@ const siteStyles: { id: SiteStyle; name: string; description: string }[] = [
 function isSiteStyle(value: unknown): value is SiteStyle {
   return siteStyles.some(style => style.id === value);
 }
-type Deployment = { id: string; name: string; region: string; status: 'running' | 'ready' | 'failed' | 'deleting' | 'cleanup_failed'; url?: string; style?: SiteStyle; canEdit?: boolean; hasLeads?: boolean; lastUpdateError?: string; publishVersion?: number };
+type Deployment = AlertDeployment & { region: string; style?: SiteStyle; canEdit?: boolean; hasLeads?: boolean };
 type BuilderDesign = { name: string; region: string; template: 'builder'; style: SiteStyle; businessName: string; listTitle: string; items: string; blocks: PageBlock[]; products?: StoreProduct[]; draftProducts?: Omit<ProductDraft, 'id'>[]; draftDeploymentId?: string; billingSiteId?: string };
+type DraftPreview = { url: string; expiresAt: string };
+function isDraftPreview(value: unknown): value is DraftPreview {
+  if (!value || typeof value !== 'object' || !('url' in value) || typeof value.url !== 'string' || !URL.canParse(value.url)
+    || !('expiresAt' in value) || typeof value.expiresAt !== 'string' || !Number.isFinite(Date.parse(value.expiresAt))) return false;
+  const url = new URL(value.url);
+  return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash
+    && /^\/preview\/[a-f0-9]{64}\/[a-f0-9]{64}$/.test(url.pathname);
+}
 function isBuilderDesign(value: unknown): value is BuilderDesign {
   if (!value || typeof value !== 'object') return false;
   const design = value as Record<string, unknown>;
@@ -135,6 +144,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [billingSiteId, setBillingSiteId] = useState('');
   const [draftBusy, setDraftBusy] = useState(false);
+  const [draftPreview, setDraftPreview] = useState<DraftPreview | null>(null);
   const [editorRevision, setEditorRevision] = useState(0);
   const nextProductId = useRef(2);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
@@ -176,6 +186,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     setEditingId(null);
     setBillingSiteId('');
     setDraftBusy(false);
+    setDraftPreview(null);
     setName('');
     setBusinessName('');
     setListTitle('Services');
@@ -305,6 +316,49 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     setEditorRevision(value => value + 1);
   }
 
+  function builderDraftBody(): BuilderDesign {
+    return { name, region, template: 'builder', style: siteStyle, businessName, listTitle, items, blocks,
+      ...(editingId ? { draftDeploymentId: editingId } : {}),
+      ...(billingSiteId ? { billingSiteId } : {}),
+      draftProducts: products.map(({ name, description, price, paymentLink }) => ({ name, description, price, paymentLink })) };
+  }
+
+  async function previewAction(action: 'create' | 'revoke') {
+    if (!authenticatedSession || draftBusy || !currentAccess?.canCreate) return;
+    const version = sessionVersion.current;
+    setDraftBusy(true);
+    setMessage(null);
+    try {
+      const result = await api<unknown>('/api/builder-draft/preview', authenticatedSession,
+        action === 'create' ? { method: 'PUT', body: builderDraftBody() } : { method: 'DELETE' });
+      if (version !== sessionVersion.current) return;
+      if (action === 'create') {
+        if (!isDraftPreview(result)) throw new Error('The server did not confirm a valid preview link.');
+        setDraftPreview(result);
+      } else {
+        if (!result || typeof result !== 'object' || !('revoked' in result) || result.revoked !== true) {
+          throw new Error('The server did not confirm preview revocation.');
+        }
+        setDraftPreview(null);
+        setMessage({ text: 'Preview link revoked.', error: false });
+      }
+    } catch (error) {
+      if (version === sessionVersion.current) setMessage({ text: errorMessage(error), error: true });
+    } finally {
+      if (version === sessionVersion.current) setDraftBusy(false);
+    }
+  }
+
+  async function copyDraftPreview(url: string) {
+    const version = sessionVersion.current;
+    try {
+      await navigator.clipboard.writeText(url);
+      if (version === sessionVersion.current) setMessage({ text: 'Preview link copied.', error: false });
+    } catch {
+      if (version === sessionVersion.current) setMessage({ text: 'Could not copy automatically. Select and copy the preview link.', error: true });
+    }
+  }
+
   async function draftAction(action: 'save' | 'load' | 'delete') {
     if (!authenticatedSession || draftBusy || !currentAccess?.canCreate) return;
     const version = sessionVersion.current;
@@ -313,10 +367,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     try {
       const result = await api<unknown>('/api/builder-draft', authenticatedSession, {
         method: action === 'save' ? 'PUT' : action === 'delete' ? 'DELETE' : 'GET',
-        ...(action === 'save' ? { body: { name, region, template: 'builder', style: siteStyle, businessName, listTitle, items, blocks,
-          ...(editingId ? { draftDeploymentId: editingId } : {}),
-          ...(billingSiteId ? { billingSiteId } : {}),
-          draftProducts: products.map(({ name, description, price, paymentLink }) => ({ name, description, price, paymentLink })) } } : {}),
+        ...(action === 'save' ? { body: builderDraftBody() } : {}),
       });
       if (version !== sessionVersion.current) return;
       if (action === 'save' && (!result || typeof result !== 'object' || !('draft' in result) || !isBuilderDesign(result.draft))) {
@@ -506,8 +557,10 @@ export function App({ authenticatedSession, onSignOut, authError }: {
       {currentAccess?.role === 'viewer' && <p className="deployment-notice">Your role provides read-only deployment access.</p>}
       {currentAccess?.canCreate && !creating && <button type="button" className="secondary" disabled={draftBusy} onClick={() => void draftAction('load')}>Load saved builder draft</button>}
       {loadError && <p role="alert">{loadError}</p>}
+      {authenticatedSession && currentAccess?.canList && <DeploymentAlerts key={authenticatedSession.actorId}
+        sites={visibleDeployments} session={authenticatedSession} canCheck={currentAccess.canDelete} />}
       {visibleDeployments.length > 0 && <ul className="deployment-list">
-        {visibleDeployments.map(deployment => <li key={deployment.id}>
+        {visibleDeployments.map(deployment => <li key={deployment.id} id={deploymentAnchor(deployment.id)} tabIndex={-1}>
           <strong>{deployment.name}</strong> <span>{deployment.region} &mdash; {deployment.status}</span>
           {deployment.style && <small className="site-style-label">Style: {deployment.style}</small>}
           {deployment.lastUpdateError && <small role="alert">{deployment.lastUpdateError}</small>}
@@ -623,6 +676,22 @@ export function App({ authenticatedSession, onSignOut, authError }: {
           <button type="button" className="secondary" disabled={draftBusy || submitting} onClick={() => void draftAction('delete')}>Delete saved draft</button>
           <p>One private draft per account and organization. Saving is explicit; unsaved changes are lost on reload.</p>
         </div>}
+        {template === 'builder' && <section className="builder-share-preview" aria-label="Share draft preview">
+          <h4>Share draft preview</h4>
+          <p>Anyone with the link can view a read-only snapshot of your current edits for 24 hours. Creating another link replaces the previous one. This does not save or publish your draft.</p>
+          <div className="builder-draft-actions">
+            <button type="button" className="secondary" disabled={draftBusy || submitting || !blocks.length}
+              onClick={() => void previewAction('create')}>Create preview link</button>
+            <button type="button" className="secondary" disabled={draftBusy || submitting}
+              onClick={() => void previewAction('revoke')}>Revoke preview link</button>
+          </div>
+          {draftPreview && <div className="launch-link-row">
+            <label>Shareable preview URL<input readOnly value={draftPreview.url} onFocus={event => event.currentTarget.select()} /></label>
+            <button type="button" className="secondary" disabled={draftBusy} onClick={() => void copyDraftPreview(draftPreview.url)}>Copy preview link</button>
+            <a href={draftPreview.url} target="_blank" rel="noreferrer">Open draft preview</a>
+            <small>Expires <time dateTime={draftPreview.expiresAt}>{new Date(draftPreview.expiresAt).toLocaleString()}</time></small>
+          </div>}
+        </section>}
         {template === 'builder' ? <SiteEditor key={`${editingId ?? 'new-design'}-${editorRevision}`} blocks={blocks} onChange={setBlocks} style={siteStyle} disabled={submitting || draftBusy} catalog={catalogPreview} /> : <div className="site-preview-block">
           <h4>Site preview</h4>
           <div className={`site-preview generated-site site-style-${siteStyle}`} role="region" aria-label="Site preview">

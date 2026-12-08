@@ -27,16 +27,17 @@ type submissionRate struct {
 }
 
 type leadSubmission struct {
-	ID          string `json:"id"`
-	FormID      string `json:"formId"`
-	Kind        string `json:"kind"`
-	Name        string `json:"name"`
-	Email       string `json:"email"`
-	Message     string `json:"message"`
-	CreatedAt   string `json:"createdAt"`
-	Consent     bool   `json:"consent"`
-	Campaign    string `json:"campaign,omitempty"`
-	LaunchEmail bool   `json:"launchEmailOptIn,omitempty"`
+	ID          string        `json:"id"`
+	FormID      string        `json:"formId"`
+	Kind        string        `json:"kind"`
+	Name        string        `json:"name"`
+	Email       string        `json:"email"`
+	Message     string        `json:"message"`
+	CreatedAt   string        `json:"createdAt"`
+	Consent     bool          `json:"consent"`
+	Campaign    string        `json:"campaign,omitempty"`
+	LaunchEmail bool          `json:"launchEmailOptIn,omitempty"`
+	FollowUp    *leadFollowUp `json:"followUp,omitempty"`
 }
 
 func validFormOrigin(value string) bool {
@@ -271,6 +272,7 @@ func (w *deploymentWorker) processSubmission(rw http.ResponseWriter, r *http.Req
 			note = "Your launch email preference could not be processed."
 		}
 	}
+	alert := w.prepareLeadAlert(d.ID, entry.ID)
 	w.mu.Unlock()
 	locked = false
 	if welcome != nil {
@@ -280,6 +282,9 @@ func (w *deploymentWorker) processSubmission(rw http.ResponseWriter, r *http.Req
 		} else {
 			note = "Check your inbox for a link to confirm launch updates."
 		}
+	}
+	if alert != nil {
+		alert()
 	}
 	writeSubmissionReceipt(rw, kind, d.Name, origin, note)
 }
@@ -442,8 +447,18 @@ func (w *deploymentWorker) submissionsRoute(rw http.ResponseWriter, r *http.Requ
 		_ = json.NewEncoder(rw).Encode(map[string]bool{"deleted": true})
 		return true
 	}
+	if len(parts) == 3 && r.Method == http.MethodPatch {
+		w.updateLeadFollowUp(rw, r, filepath.Join(inbox, parts[2]+".json"), parts[2])
+		return true
+	}
 	if r.Method != http.MethodGet || len(parts) != 2 {
-		jsonError(rw, 405, "method_not_allowed", "Use GET for the inbox or DELETE for a submission.")
+		if len(parts) == 3 {
+			rw.Header().Set("Allow", "PATCH, DELETE")
+			jsonError(rw, 405, "method_not_allowed", "Use PATCH to update follow-up or DELETE to remove the submission.")
+		} else {
+			rw.Header().Set("Allow", "GET")
+			jsonError(rw, 405, "method_not_allowed", "Use GET for the inbox.")
+		}
 		return true
 	}
 	result, err := readLeadInbox(inbox)
@@ -471,18 +486,26 @@ func readLeadInbox(inbox string) ([]leadSubmission, error) {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") || !idPattern.MatchString(strings.TrimSuffix(entry.Name(), ".json")) {
 			return nil, errors.New("unexpected submission storage entry")
 		}
-		data, err := os.ReadFile(filepath.Join(inbox, entry.Name()))
-		var lead leadSubmission
-		if err == nil {
-			err = json.Unmarshal(data, &lead)
-		}
+		lead, err := readLead(filepath.Join(inbox, entry.Name()), strings.TrimSuffix(entry.Name(), ".json"))
 		if err != nil {
 			return nil, err
-		}
-		if lead.ID != strings.TrimSuffix(entry.Name(), ".json") {
-			return nil, errors.New("submission identity does not match its stored entry")
 		}
 		result = append(result, lead)
 	}
 	return result, nil
+}
+
+func readLead(filename, id string) (leadSubmission, error) {
+	var lead leadSubmission
+	data, err := os.ReadFile(filename)
+	if err != nil {
+		return lead, err
+	}
+	if err := json.Unmarshal(data, &lead); err != nil {
+		return lead, err
+	}
+	if lead.ID != id || lead.FollowUp != nil && !lead.FollowUp.valid() {
+		return lead, errors.New("invalid stored submission")
+	}
+	return lead, nil
 }
