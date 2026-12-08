@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, errorMessage } from '../../shared/api';
 import type { Session } from '../../shared/types';
+import { FirstPublish } from './FirstPublish';
 
 type Counts = { views: number; signups: number; clicks?: number; contacts?: number };
 type Totals = Required<Counts>;
@@ -118,7 +119,7 @@ function CampaignLink({ siteUrl, initialLinks, deploymentId, session }: {
     }
   }
 
-  return <div className="launch-campaign-link">
+  return <div id="campaign-links" className="launch-campaign-link">
     <h4>Campaign links</h4>
     <p>Share a tagged link to see which campaign drives inquiries or signups. Use up to 40 letters, numbers, hyphens, or underscores per tag, starting with a letter or number. Don’t include personal information.</p>
     <div className="launch-campaign-fields">
@@ -228,6 +229,8 @@ export function LaunchAnalytics({ deploymentId, session, siteUrl }: { deployment
     return () => controller.abort();
   }, [deploymentId, session, refresh]);
   return <section className="launch-analytics" aria-label="Launch analytics">
+    {siteUrl && <FirstPublish deploymentId={deploymentId} session={session} siteUrl={siteUrl}
+      campaignReady={!!state && 'report' in state} />}
     <div className="launch-analytics-heading">
       <h3>Last 30 days</h3>
       <button type="button" className="secondary" disabled={!state} onClick={() => {

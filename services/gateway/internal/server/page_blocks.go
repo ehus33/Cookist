@@ -90,6 +90,10 @@ func renderPageBlocks(blocks []pageBlock, catalog string) string {
 	return renderPageBlocksWithForms(blocks, catalog, "", false)
 }
 
+func leadFormOpening(formBase, blockID string) string {
+	return `<form class="lead-form" method="post" action="` + html.EscapeString(formBase) + "/" + html.EscapeString(blockID) + `">`
+}
+
 func renderPageBlocksWithForms(blocks []pageBlock, catalog, formBase string, waitlistEmail bool) string {
 	var content strings.Builder
 	content.WriteString("<main>")
@@ -120,8 +124,8 @@ func renderPageBlocksWithForms(blocks []pageBlock, catalog, formBase string, wai
 		case "products":
 			content.WriteString(catalog)
 		case "contact", "waitlist":
-			fmt.Fprintf(&content, `<form class="lead-form" method="post" action="%s/%s"><h2>%s</h2><label>Name<input name="name" maxlength="160" autocomplete="name" required></label><label>Email<input type="email" name="email" maxlength="254" autocomplete="email" required></label>`,
-				html.EscapeString(formBase), html.EscapeString(block.ID), text)
+			fmt.Fprintf(&content, `%s<h2>%s</h2><label>Name<input name="name" maxlength="160" autocomplete="name" required></label><label>Email<input type="email" name="email" maxlength="254" autocomplete="email" required></label>`,
+				leadFormOpening(formBase, block.ID), text)
 			if block.Type == "contact" {
 				content.WriteString(`<label>Message<textarea name="message" maxlength="2000" rows="4" required></textarea></label>`)
 			}

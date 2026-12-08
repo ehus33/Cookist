@@ -203,7 +203,8 @@ func (w *deploymentWorker) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(rw).Encode(access)
 		return
 	}
-	if w.customDomainRoute(rw, r, access) || w.builderDesignRoute(rw, r, access) || w.submissionsRoute(rw, r, access) {
+	if w.customDomainRoute(rw, r, access) || w.builderDesignRoute(rw, r, access) ||
+		w.publishCheckRoute(rw, r, access) || w.submissionsRoute(rw, r, access) {
 		return
 	}
 	action := "list"

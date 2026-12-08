@@ -45,7 +45,7 @@ export function PublishChecklist({ pageTitle, blocks, paymentLinks, emptyContent
       <li><strong>Forms:</strong> {untitledForms.length > 0 &&
         `Add a title to the form in ${untitledForms.length === 1 ? 'element' : 'elements'} ${untitledForms.join(', ')}. `}
         {forms.length
-          ? 'Not verified in preview. After publishing, submit a test entry on the public page and confirm it appears in the private inbox before sharing the site.'
+          ? 'Not verified in preview. After publishing, use the First publish guide to check form validation without saving a lead. To verify public delivery, submit an entry on the published page and confirm it reaches the private inbox.'
           : 'No contact or waitlist forms on this page.'}</li>
     </ul>
   </section>;

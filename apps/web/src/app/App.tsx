@@ -503,6 +503,8 @@ export function App({ authenticatedSession, onSignOut, authError }: {
           {currentAccess?.billingModel === 'site-features' && currentAccess.role === 'customer_admin' && authenticatedSession &&
             <SiteBilling key={`${authenticatedSession.actorId}-${deployment.id}`} session={authenticatedSession} siteId={deployment.id} portalOnly />}
           {currentAccess?.canDelete && <a href={deploymentLaunchPath(deployment.id)} aria-label={`Launch analytics for ${deployment.name}`}>Launch analytics</a>}
+          {currentAccess?.canDelete && deployment.status === 'ready' && deployment.url &&
+            <a href={`${deploymentLaunchPath(deployment.id)}#first-publish`} aria-label={`First publish guide for ${deployment.name}`}>First publish guide</a>}
           {deployment.url && currentAccess && !currentAccess.paymentRequired &&
             <a href={deployment.url} target="_blank" rel="noreferrer">Open site</a>}
           {deployment.status === 'ready' && deployment.url && currentAccess?.canConnectDomain && authenticatedSession &&

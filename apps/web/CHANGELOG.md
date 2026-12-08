@@ -1,5 +1,11 @@
 # @cookist/web
 
+## 1.12.0
+
+### Minor Changes
+
+- Add a first publish guide for ready deployments. Verify the public page, run a test lead through form validation without saving it, sending email, or affecting analytics, and create and copy a campaign link.
+
 ## 1.11.0
 
 ### Minor Changes

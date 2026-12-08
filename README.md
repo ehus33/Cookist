@@ -276,6 +276,14 @@ edge rate limiter. Display an appropriate privacy policy and delete records when
 no longer needed. Site cleanup also removes its saved design, submissions, and launch analytics;
 the separate account draft is retained.
 
+For **First publish guide**, open a ready deployment's guide from the Deployments
+list. Check that its public CloudFront page responds, open it to review the layout,
+and, if it has a form, send a labeled test lead. This checks that a matching form
+is present in the public HTML and that the gateway accepts the test data, without
+writing to the inbox, counting analytics, or sending email. It does not test the
+public proxy or email delivery. Finally, copy a tagged or tracked link in
+**Campaign links** to share the site.
+
 For **Launch analytics**, publish or republish a builder page with a contact or waitlist form,
 then select **Launch analytics** for that site in Deployments. The private page
 at `/deployments/:id/launch` opens on Analytics. Sites with published forms or

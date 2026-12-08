@@ -81,6 +81,34 @@ it.each([false, true])('hides irrelevant lead tools (has leads: %s)', async hasL
   expect(screen.queryByRole('region', { name: 'Waitlist email' })).not.toBeInTheDocument();
 });
 
+it('guides ready deployments through public verification, a test lead, and campaign links', async () => {
+  const id = 'a'.repeat(32);
+  const path = `/deployments/${id}/launch`;
+  const check = `/api/deployments/${id}/publish-check`;
+  const api = vi.spyOn(apiModule, 'api').mockImplementation(async (request, _session, options) => {
+    if (request === '/api/deployment-access') return ownerAccess;
+    if (request === '/api/deployments') return [{ id, name: 'Startup', region: 'us-west-2', status: 'ready', hasLeads: true, url: 'https://startup.cloudfront.net' }];
+    if (request.endsWith('/analytics')) return { today: '2026-12-07', days: {} };
+    if (request === check) return options?.method === 'POST' ? { tested: true } : { hasForm: true };
+    throw new Error(`Unexpected request: ${request}`);
+  });
+  const list = render(<App authenticatedSession={session} />);
+  expect(await screen.findByRole('link', { name: 'First publish guide for Startup' })).toHaveAttribute('href', `${path}#first-publish`);
+  list.unmount();
+  window.history.replaceState(null, '', `${path}#first-publish`);
+  render(<App authenticatedSession={session} />);
+  const guide = within(await screen.findByRole('region', { name: 'First publish guide' }));
+  const testLead = guide.getByRole('button', { name: 'Send test lead' });
+  expect(testLead).toBeDisabled();
+  fireEvent.click(guide.getByRole('button', { name: 'Check public page' }));
+  expect(await guide.findByText('The public page returned successfully.')).toBeVisible();
+  fireEvent.click(testLead);
+  expect(await guide.findByText('Test lead passed form validation. No lead was saved.')).toBeVisible();
+  expect(guide.getByRole('link', { name: 'Go to Campaign links' })).toHaveAttribute('href', '#campaign-links');
+  expect(screen.getByRole('button', { name: 'Copy campaign link' })).toBeEnabled();
+  expect(api).toHaveBeenCalledWith(check, session, { method: 'POST' });
+});
+
 it.each(['viewer', 'missing site'])('does not request private launch data when access is unavailable: %s', async reason => {
   const id = 'a'.repeat(32);
   window.history.replaceState(null, '', `/deployments/${id}/launch`);
@@ -210,7 +238,7 @@ it('loads an existing builder site and publishes changes through PATCH without c
   expect(checklist.getByText(/Page title: Startup/)).toBeVisible();
   expect(screen.getByLabelText('AWS region')).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Add Waitlist form' }));
-  expect(checklist.getByText(/submit a test entry on the public page/)).toBeVisible();
+  expect(checklist.getByText(/use the First publish guide to check form validation/)).toBeVisible();
   fireEvent.change(screen.getByLabelText('Element text'), { target: { value: '' } });
   expect(checklist.getByText(/Add a title to the form in element 2/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Delete element' }));

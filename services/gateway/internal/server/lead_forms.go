@@ -83,6 +83,10 @@ func (w *deploymentWorker) formStorageError(rw http.ResponseWriter, err error) {
 }
 
 func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Request) {
+	w.processSubmission(rw, r, false)
+}
+
+func (w *deploymentWorker) processSubmission(rw http.ResponseWriter, r *http.Request, testLead bool) {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/forms/"), "/")
 	if len(parts) != 2 || !idPattern.MatchString(parts[0]) || !pageBlockIDPattern.MatchString(parts[1]) || r.URL.RawQuery != "" {
 		jsonError(rw, 404, "not_found", "Form not found.")
@@ -193,23 +197,31 @@ func (w *deploymentWorker) receiveSubmission(rw http.ResponseWriter, r *http.Req
 		return
 	}
 	now := time.Now()
-	if !w.allowFormEvent(parts[0]+"/"+parts[1], now, 30) {
+	if !testLead && !w.allowFormEvent(parts[0]+"/"+parts[1], now, 30) {
 		rw.Header().Set("Retry-After", "60")
 		jsonError(rw, 429, "rate_limited", "This form is receiving too many submissions. Try again in a minute.")
 		return
 	}
 	inbox := filepath.Join(dir, "submissions")
-	if err := os.MkdirAll(inbox, 0700); err != nil {
-		w.formStorageError(rw, err)
-		return
+	if !testLead {
+		if err := os.MkdirAll(inbox, 0700); err != nil {
+			w.formStorageError(rw, err)
+			return
+		}
 	}
 	entries, err := os.ReadDir(inbox)
-	if err != nil {
+	if err != nil && !(testLead && errors.Is(err, os.ErrNotExist)) {
 		w.formStorageError(rw, err)
 		return
 	}
 	if len(entries) >= 1000 {
 		jsonError(rw, 429, "inbox_full", "This site's inbox is full. Please contact the business another way.")
+		return
+	}
+	if testLead {
+		rw.Header().Set("Content-Type", "application/json")
+		rw.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(rw).Encode(map[string]bool{"tested": true})
 		return
 	}
 	var random [16]byte
