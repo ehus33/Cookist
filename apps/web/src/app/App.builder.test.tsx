@@ -109,6 +109,44 @@ it('guides ready deployments through public verification, a test lead, and campa
   expect(api).toHaveBeenCalledWith(check, session, { method: 'POST' });
 });
 
+it('shows publish changes and requires confirmation before restoring an older version', async () => {
+  const id = 'a'.repeat(32);
+  const launch = `/deployments/${id}/launch`;
+  const historyPath = `/api/deployments/${id}/publish-history`;
+  const site = { id, name: 'Revised startup', region: 'us-west-2', status: 'ready', publishVersion: 2 };
+  const history = [
+    { version: 2, name: site.name, publishedAt: '2026-12-07T16:00:00Z', changes: ['Site title changed'] },
+    { version: 1, name: 'Original startup', changes: ['Previous published design; original publish time unavailable'] },
+  ];
+  const api = vi.spyOn(apiModule, 'api').mockImplementation(async (path, _session, options) => {
+    if (path === '/api/deployment-access') return ownerAccess;
+    if (path === '/api/deployments') return [site];
+    if (path.endsWith('/analytics')) return { today: '2026-12-07', days: {} };
+    if (path === historyPath) return options?.method === 'POST' ? { ...site, status: 'running' } : history;
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  const list = render(<App authenticatedSession={session} />);
+  expect(await screen.findByRole('link', { name: `Publish history for ${site.name}` })).toHaveAttribute('href', `${launch}#publish-history`);
+  list.unmount();
+  window.history.replaceState(null, '', `${launch}#publish-history`);
+  render(<App authenticatedSession={session} />);
+  const panel = within(await screen.findByRole('region', { name: 'Publish history' }));
+  expect(await panel.findByText('Site title changed')).toBeVisible();
+  const restore = panel.getByRole('button', { name: 'Restore version 1' });
+  fireEvent.click(restore);
+  expect(panel.getByRole('heading', { name: 'Restore version 1?' })).toBeVisible();
+  expect(api.mock.calls.some(([, , options]) => options?.method === 'POST')).toBe(false);
+  fireEvent.click(panel.getByRole('button', { name: 'Cancel' }));
+  expect(restore).toBeEnabled();
+  fireEvent.click(restore);
+  fireEvent.click(panel.getByRole('button', { name: 'Confirm rollback' }));
+  expect(await panel.findByText('Restoring version 1…')).toBeVisible();
+  expect(restore).toBeDisabled();
+  expect(api).toHaveBeenCalledWith(historyPath, session, {
+    method: 'POST', body: { version: 1, currentVersion: 2 }, signal: expect.any(AbortSignal),
+  });
+});
+
 it.each(['viewer', 'missing site'])('does not request private launch data when access is unavailable: %s', async reason => {
   const id = 'a'.repeat(32);
   window.history.replaceState(null, '', `/deployments/${id}/launch`);

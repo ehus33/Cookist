@@ -1,5 +1,11 @@
 # @cookist/web
 
+## 1.13.0
+
+### Minor Changes
+
+- View the ten most recent successful visual-builder publishes and see what changed. Restore an older design as a new version without changing the site URL or losing leads, analytics, or campaign links. Existing sites start with their current saved design.
+
 ## 1.12.0
 
 ### Minor Changes

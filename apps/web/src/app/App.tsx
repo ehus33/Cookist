@@ -4,6 +4,7 @@ import { api, errorMessage } from '../shared/api';
 import type { Session } from '../shared/types';
 import { SiteEditor } from '../features/builder/SiteEditor';
 import { LaunchWorkspace } from '../features/builder/LaunchWorkspace';
+import { PublishHistory } from '../features/builder/PublishHistory';
 import { WorkspaceFeedback } from '../features/feedback/WorkspaceFeedback';
 import { isPaymentLink, PublishChecklist } from '../features/builder/PublishChecklist';
 import { deploymentLaunchPath, launchDeploymentId } from '../shared/launchRoute';
@@ -35,7 +36,7 @@ const siteStyles: { id: SiteStyle; name: string; description: string }[] = [
 function isSiteStyle(value: unknown): value is SiteStyle {
   return siteStyles.some(style => style.id === value);
 }
-type Deployment = { id: string; name: string; region: string; status: 'running' | 'ready' | 'failed' | 'deleting' | 'cleanup_failed'; url?: string; style?: SiteStyle; canEdit?: boolean; hasLeads?: boolean; lastUpdateError?: string };
+type Deployment = { id: string; name: string; region: string; status: 'running' | 'ready' | 'failed' | 'deleting' | 'cleanup_failed'; url?: string; style?: SiteStyle; canEdit?: boolean; hasLeads?: boolean; lastUpdateError?: string; publishVersion?: number };
 type BuilderDesign = { name: string; region: string; template: 'builder'; style: SiteStyle; businessName: string; listTitle: string; items: string; blocks: PageBlock[]; products?: StoreProduct[]; draftProducts?: Omit<ProductDraft, 'id'>[]; draftDeploymentId?: string; billingSiteId?: string };
 function isBuilderDesign(value: unknown): value is BuilderDesign {
   if (!value || typeof value !== 'object') return false;
@@ -76,6 +77,7 @@ function isDeployment(value: unknown): value is Deployment {
     && (d.style === undefined || isSiteStyle(d.style))
     && (d.canEdit === undefined || typeof d.canEdit === 'boolean')
     && (d.hasLeads === undefined || typeof d.hasLeads === 'boolean')
+    && (d.publishVersion === undefined || (typeof d.publishVersion === 'number' && Number.isSafeInteger(d.publishVersion) && d.publishVersion > 0))
     && (d.lastUpdateError === undefined || typeof d.lastUpdateError === 'string')
     && (d.url === undefined || (typeof d.url === 'string' && /^https:\/\/[a-z0-9-]+\.cloudfront\.net$/.test(d.url)));
 }
@@ -444,8 +446,18 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         : loadError ? <p role="alert">{loadError}</p>
         : !currentAccess ? <p role="status">Checking deployment access...</p>
         : !launchSite ? <p role="alert">This deployment is unavailable or your account does not have access to its launch analytics.</p>
-        : <LaunchWorkspace key={`${authenticatedSession.actorId}:${launchSite.id}`} deploymentId={launchSite.id}
-          session={authenticatedSession} siteUrl={launchSite.status === 'ready' ? launchSite.url : undefined} hasLeads={launchSite.hasLeads} />}
+        : <>
+          <LaunchWorkspace key={`${authenticatedSession.actorId}:${launchSite.id}`} deploymentId={launchSite.id}
+            session={authenticatedSession} siteUrl={launchSite.status === 'ready' ? launchSite.url : undefined} hasLeads={launchSite.hasLeads} />
+          {launchSite.publishVersion !== undefined && <PublishHistory key={`history:${authenticatedSession.actorId}:${launchSite.id}`}
+            deploymentId={launchSite.id} session={authenticatedSession} publishedVersion={launchSite.publishVersion}
+            status={launchSite.status} updateError={launchSite.lastUpdateError} canRestore={currentAccess.canCreate}
+            onStarted={() => {
+              requestVersion.current++;
+              setDeployments(previous => previous.map(site => site.id === launchSite.id
+                ? { ...site, status: 'running', lastUpdateError: undefined, canEdit: false } : site));
+            }} />}
+        </>}
     </section> : <section className="deployments">
       <div className="section-heading">
         <div><h2>Deployments</h2><p>Create and manage deployments in your AWS account.</p></div>
@@ -503,6 +515,8 @@ export function App({ authenticatedSession, onSignOut, authError }: {
           {currentAccess?.billingModel === 'site-features' && currentAccess.role === 'customer_admin' && authenticatedSession &&
             <SiteBilling key={`${authenticatedSession.actorId}-${deployment.id}`} session={authenticatedSession} siteId={deployment.id} portalOnly />}
           {currentAccess?.canDelete && <a href={deploymentLaunchPath(deployment.id)} aria-label={`Launch analytics for ${deployment.name}`}>Launch analytics</a>}
+          {currentAccess?.canDelete && deployment.publishVersion !== undefined &&
+            <a href={`${deploymentLaunchPath(deployment.id)}#publish-history`} aria-label={`Publish history for ${deployment.name}`}>Publish history</a>}
           {currentAccess?.canDelete && deployment.status === 'ready' && deployment.url &&
             <a href={`${deploymentLaunchPath(deployment.id)}#first-publish`} aria-label={`First publish guide for ${deployment.name}`}>First publish guide</a>}
           {deployment.url && currentAccess && !currentAccess.paymentRequired &&

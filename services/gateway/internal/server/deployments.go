@@ -66,6 +66,7 @@ type deployment struct {
 	CreatedBy       string `json:"createdBy,omitempty"`
 	CanDelete       bool   `json:"canDelete"`
 	CanEdit         bool   `json:"canEdit,omitempty"`
+	PublishVersion  int64  `json:"publishVersion,omitempty"`
 	HasLeads        bool   `json:"hasLeads,omitempty"`
 	LastUpdateError string `json:"lastUpdateError,omitempty"`
 }
@@ -204,7 +205,7 @@ func (w *deploymentWorker) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if w.customDomainRoute(rw, r, access) || w.builderDesignRoute(rw, r, access) ||
-		w.publishCheckRoute(rw, r, access) || w.submissionsRoute(rw, r, access) {
+		w.publishCheckRoute(rw, r, access) || w.publishHistoryRoute(rw, r, access) || w.submissionsRoute(rw, r, access) {
 		return
 	}
 	action := "list"
@@ -510,14 +511,28 @@ func (w *deploymentWorker) run(dir string, d deployment) {
 			}
 		}
 	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if err == nil {
+		design, designErr := readBuilderDesign(dir)
+		if designErr == nil {
+			err = savePublishHistory(dir, []publishRevision{{Version: 1, PublishedAt: time.Now().UTC().Format(time.RFC3339Nano), Design: design}})
+			if err == nil {
+				d.PublishVersion = 1
+			}
+		} else if !errors.Is(designErr, os.ErrNotExist) {
+			err = designErr
+		}
+		if err != nil {
+			d.LastUpdateError = "Unable to save the first published design; operator recovery is required."
+		}
+	}
 	if err != nil {
 		log.Printf("deployment %s failed: %v", d.ID, err)
 		d.Status = "failed"
 	} else {
 		d.Status = "ready"
 	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	if err = saveDeployment(dir, d); err != nil {
 		log.Printf("deployment %s status could not be saved: %v; lock retained", d.ID, err)
 		return
@@ -780,6 +795,11 @@ func (w *deploymentWorker) list(rw http.ResponseWriter, access deploymentAccess)
 				return
 			}
 			d.CanEdit = access.CanCreate && d.Status == "ready" && designErr == nil
+			if !access.CanDelete || designErr != nil || d.URL == "" {
+				d.PublishVersion = 0
+			} else if d.PublishVersion == 0 && (d.Status == "ready" || d.Status == "running") {
+				d.PublishVersion = 1
+			}
 			if access.CanDelete {
 				d.HasLeads, err = deploymentHasLeads(dir)
 				if err != nil {

@@ -193,14 +193,27 @@ func saveBuilderDesign(dir string, req deploymentRequest) error {
 	if req.Template != "builder" {
 		return nil
 	}
-	if err := validateDeployment(req); err != nil {
-		return err
-	}
-	data, err := json.Marshal(req)
+	data, err := encodeBuilderDesign(req)
 	if err != nil {
 		return err
 	}
 	return atomicBuilderFile(filepath.Join(dir, "design.json"), data)
+}
+
+func encodeBuilderDesign(req deploymentRequest) ([]byte, error) {
+	if err := validateDeployment(req); err != nil {
+		return nil, err
+	}
+	var data bytes.Buffer
+	encoder := json.NewEncoder(&data)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(req); err != nil {
+		return nil, err
+	}
+	if data.Len() > builderRequestLimit {
+		return nil, errors.New("Saved builder design exceeds the 512 KiB size limit.")
+	}
+	return data.Bytes(), nil
 }
 
 func readBuilderDesign(dir string) (deploymentRequest, error) {
@@ -407,13 +420,34 @@ func (w *deploymentWorker) builderDeploymentDesign(rw http.ResponseWriter, r *ht
 		jsonError(rw, 400, "immutable_settings", "The builder template and deployment region cannot be changed.")
 		return
 	}
-	if err := w.requireSiteFeatures(r.Context(), access, id, req); err != nil {
+	history, err := readPublishHistory(dir, d, saved)
+	if err != nil {
+		log.Printf("publish history read for %s: %v", id, err)
+		jsonError(rw, 500, "storage_error", "Unable to read the publish history; operator recovery may be required.")
+		return
+	}
+	w.startBuilderUpdate(rw, r, access, dir, d, req, history, 0)
+}
+
+func (w *deploymentWorker) startBuilderUpdate(rw http.ResponseWriter, r *http.Request, access deploymentAccess,
+	dir string, d deployment, req deploymentRequest, history []publishRevision, restoredFrom int64) {
+	next := history[len(history)-1].Version + 1
+	if next > maxPublishVersion {
+		jsonError(rw, 409, "version_limit", "This site has reached the publish version limit.")
+		return
+	}
+	design, err := encodeBuilderDesign(req)
+	if err != nil {
+		jsonError(rw, 400, "invalid_request", err.Error())
+		return
+	}
+	if err := w.requireSiteFeatures(r.Context(), access, d.ID, req); err != nil {
 		w.billingError(rw, err)
 		return
 	}
 	req.FormOrigin = w.publicOrigin
-	req.WaitlistEmail = w.waitlistEmail.enabledFor(id)
-	variables, err := terraformVariables(req, w.account, id)
+	req.WaitlistEmail = w.waitlistEmail.enabledFor(d.ID)
+	variables, err := terraformVariables(req, w.account, d.ID)
 	if err != nil {
 		jsonError(rw, 400, "invalid_request", err.Error())
 		return
@@ -433,7 +467,7 @@ func (w *deploymentWorker) builderDeploymentDesign(rw http.ResponseWriter, r *ht
 		w.operationError(rw, err)
 		return
 	}
-	_, err = lock.WriteString(id)
+	_, err = lock.WriteString(d.ID)
 	closeErr := lock.Close()
 	if err == nil {
 		err = closeErr
@@ -449,7 +483,7 @@ func (w *deploymentWorker) builderDeploymentDesign(rw http.ResponseWriter, r *ht
 		return
 	}
 	started = true
-	go w.runBuilderUpdate(dir, d, req, variables)
+	go w.runBuilderUpdate(dir, d, variables, design, history, publishRevision{Version: next, RestoredFrom: restoredFrom, Design: req})
 	builderJSON(rw, http.StatusAccepted, running)
 }
 
@@ -523,7 +557,8 @@ func validateBuilderPlan(data []byte) error {
 	return nil
 }
 
-func (w *deploymentWorker) runBuilderUpdate(dir string, original deployment, req deploymentRequest, variables []byte) {
+func (w *deploymentWorker) runBuilderUpdate(dir string, original deployment, variables, design []byte,
+	history []publishRevision, revision publishRevision) {
 	defer w.releaseOperation()
 	uncertain := false
 	stage := "prepare"
@@ -586,17 +621,25 @@ func (w *deploymentWorker) runBuilderUpdate(dir string, original deployment, req
 		if empty {
 			return errors.New("Terraform state no longer contains the published site.")
 		}
-		stage = "persist"
-		if err := atomicBuilderFile(filepath.Join(dir, "terraform.tfvars.json"), variables); err != nil {
-			return err
-		}
-		return saveBuilderDesign(dir, req)
+		return nil
 	}()
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if err == nil {
+		stage = "persist"
+		err = atomicBuilderFile(filepath.Join(dir, "terraform.tfvars.json"), variables)
+		if err == nil {
+			err = atomicBuilderFile(filepath.Join(dir, "design.json"), design)
+		}
+		if err == nil {
+			revision.PublishedAt = time.Now().UTC().Format(time.RFC3339Nano)
+			err = savePublishHistory(dir, append(history, revision))
+		}
+	}
 	d := original
 	if err == nil {
-		d.Name, d.Style, d.Status, d.LastUpdateError = strings.TrimSpace(req.Name), req.Style, "ready", ""
+		d.Name, d.Style, d.Status, d.LastUpdateError = strings.TrimSpace(revision.Design.Name), revision.Design.Style, "ready", ""
+		d.PublishVersion = revision.Version
 	} else {
 		log.Printf("builder update %s failed at %s: %v", d.ID, stage, err)
 		d.LastUpdateError = "Builder update failed during " + stage + "; the published design was not replaced."
