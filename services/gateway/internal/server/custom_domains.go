@@ -65,25 +65,47 @@ func readCustomDomain(dir string) (customDomain, error) {
 
 func (d customDomain) txtName() string { return "_cookist." + d.Hostname }
 
-func (w *deploymentWorker) domainDNSStatus(ctx context.Context, d customDomain, target string) string {
+func (w *deploymentWorker) domainDNSStatus(ctx context.Context, d customDomain, target string) (status, issue string) {
 	resolver := w.domainResolver
 	if resolver == nil {
 		resolver = net.DefaultResolver
 	}
 	txt, err := resolver.LookupTXT(ctx, d.txtName()+".")
-	if err != nil || !slices.Contains(txt, d.Token) {
-		return "awaiting_verification"
+	if err != nil {
+		return "awaiting_verification", domainLookupIssue(err, "txt_missing")
+	}
+	if len(txt) == 0 {
+		return "awaiting_verification", "txt_missing"
+	}
+	if !slices.Contains(txt, d.Token) {
+		return "awaiting_verification", "txt_mismatch"
 	}
 	cname, err := resolver.LookupCNAME(ctx, d.Hostname+".")
-	if err != nil || !strings.EqualFold(strings.TrimSuffix(cname, "."), target) {
-		return "awaiting_dns"
+	if err != nil {
+		return "awaiting_dns", domainLookupIssue(err, "cname_missing")
 	}
-	return "awaiting_https"
+	cname = strings.TrimSuffix(cname, ".")
+	if cname == "" || strings.EqualFold(cname, d.Hostname) {
+		return "awaiting_dns", "cname_missing"
+	}
+	if !strings.EqualFold(cname, target) {
+		return "awaiting_dns", "cname_mismatch"
+	}
+	return "awaiting_https", ""
 }
 
-func cloudFrontDomainReady(ctx context.Context, hostname, canonicalURL string) bool {
+func domainLookupIssue(err error, missing string) string {
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
+		return missing
+	}
+	return "dns_unavailable"
+}
+
+// An empty issue means the canonical distribution served the custom hostname over HTTPS.
+func cloudFrontDomainIssue(ctx context.Context, hostname, canonicalURL string) string {
 	if !websiteURLPattern.MatchString(canonicalURL) {
-		return false
+		return "https_unreachable"
 	}
 	// Dial only the deployment's stored CloudFront address, never customer DNS.
 	transport := &http.Transport{TLSClientConfig: &tls.Config{ServerName: hostname, MinVersion: tls.VersionTLS12}}
@@ -93,15 +115,22 @@ func cloudFrontDomainReady(ctx context.Context, hostname, canonicalURL string) b
 	}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, canonicalURL, nil)
 	if err != nil {
-		return false
+		return "https_unreachable"
 	}
 	req.Host = hostname
 	response, err := client.Do(req)
 	if err != nil {
-		return false
+		var certErr *tls.CertificateVerificationError
+		if errors.As(err, &certErr) {
+			return "certificate_unverified"
+		}
+		return "https_unreachable"
 	}
 	defer response.Body.Close()
-	return response.StatusCode == http.StatusOK && response.Header.Get("X-Amz-Cf-Id") != ""
+	if response.StatusCode != http.StatusOK || response.Header.Get("X-Amz-Cf-Id") == "" {
+		return "cloudfront_not_ready"
+	}
+	return ""
 }
 
 func (w *deploymentWorker) customDomainRoute(rw http.ResponseWriter, r *http.Request, access deploymentAccess) bool {
@@ -201,22 +230,30 @@ func (w *deploymentWorker) handleCustomDomain(rw http.ResponseWriter, r *http.Re
 		return nil
 	}
 	target := strings.TrimPrefix(d.URL, "https://")
-	status := "awaiting_verification"
+	result := map[string]string{
+		"status": "awaiting_verification", "hostname": domain.Hostname, "txtName": domain.txtName(), "txtValue": domain.Token, "cnameTarget": target,
+	}
 	if r.Method == http.MethodGet {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
-		status = w.domainDNSStatus(ctx, domain, target)
-		probe := w.domainHTTPSProbe
-		if probe == nil {
-			probe = cloudFrontDomainReady
+		status, issue := w.domainDNSStatus(ctx, domain, target)
+		if status == "awaiting_https" {
+			probe := w.domainHTTPSProbe
+			if probe == nil {
+				probe = cloudFrontDomainIssue
+			}
+			issue = probe(ctx, domain.Hostname, d.URL)
+			if issue == "" {
+				status = "live"
+			}
 		}
-		if status == "awaiting_https" && probe(ctx, domain.Hostname, d.URL) {
-			status = "live"
+		result["status"] = status
+		result["checkedAt"] = time.Now().UTC().Format(time.RFC3339)
+		if issue != "" {
+			result["issue"] = issue
 		}
 	}
-	builderJSON(rw, 200, map[string]string{
-		"status": status, "hostname": domain.Hostname, "txtName": domain.txtName(), "txtValue": domain.Token, "cnameTarget": target,
-	})
+	builderJSON(rw, 200, result)
 	return nil
 }
 
@@ -230,5 +267,6 @@ func (w *deploymentWorker) customFormOrigin(ctx context.Context, dir string, d d
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	return w.domainDNSStatus(ctx, domain, strings.TrimPrefix(d.URL, "https://")) == "awaiting_https"
+	status, _ := w.domainDNSStatus(ctx, domain, strings.TrimPrefix(d.URL, "https://"))
+	return status == "awaiting_https"
 }

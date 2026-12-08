@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,18 +15,19 @@ import (
 type fixtureDomainDNS struct {
 	txt   []string
 	cname string
+	err   error
 }
 
 func (d *fixtureDomainDNS) LookupTXT(_ context.Context, name string) ([]string, error) {
 	if name == "_cookist.www.example.com." {
-		return d.txt, nil
+		return d.txt, d.err
 	}
 	return nil, nil
 }
 
 func (d *fixtureDomainDNS) LookupCNAME(_ context.Context, name string) (string, error) {
 	if name == "www.example.com." {
-		return d.cname, nil
+		return d.cname, d.err
 	}
 	return "", nil
 }
@@ -81,37 +83,49 @@ func TestCustomDomainSetup(t *testing.T) {
 
 	dns := &fixtureDomainDNS{}
 	w.domainResolver = dns
-	tlsReady := false
+	httpsIssue := "certificate_unverified"
 	probes := 0
-	w.domainHTTPSProbe = func(_ context.Context, host, target string) bool {
+	w.domainHTTPSProbe = func(_ context.Context, host, target string) string {
 		probes++
 		if host != "www.example.com" || target != d.URL {
 			t.Fatalf("unexpected HTTPS target %q via %q", host, target)
 		}
-		return tlsReady
+		return httpsIssue
 	}
-	assertStatus := func(want string) {
+	assertStatus := func(status, issue string) {
 		t.Helper()
-		if data := request(http.MethodGet, "", 200); data["status"] != want {
-			t.Fatalf("status = %v, want %s", data, want)
+		if data := request(http.MethodGet, "", 200); data["status"] != status || data["issue"] != issue || data["checkedAt"] == "" {
+			t.Fatalf("status = %v, want %s / %s with a check timestamp", data, status, issue)
 		}
 	}
-	assertStatus("awaiting_verification")
+	assertStatus("awaiting_verification", "txt_missing")
+	dns.err = &net.DNSError{IsNotFound: true}
+	assertStatus("awaiting_verification", "txt_missing")
+	dns.err = &net.DNSError{IsTimeout: true}
+	assertStatus("awaiting_verification", "dns_unavailable")
+	dns.err = nil
+	dns.txt = []string{"wrong-token"}
+	assertStatus("awaiting_verification", "txt_mismatch")
+	dns.txt, dns.cname = []string{created["txtValue"]}, "www.example.com."
+	assertStatus("awaiting_dns", "cname_missing")
 	dns.txt, dns.cname = []string{created["txtValue"]}, "wrong.cloudfront.net."
-	assertStatus("awaiting_dns")
+	assertStatus("awaiting_dns", "cname_mismatch")
 	if probes != 0 {
 		t.Fatal("HTTPS attempted without DNS verification")
 	}
 	dns.cname = created["cnameTarget"] + "."
-	assertStatus("awaiting_https")
-	tlsReady = true
-	assertStatus("live")
+	assertStatus("awaiting_https", "certificate_unverified")
+	httpsIssue = "cloudfront_not_ready"
+	assertStatus("awaiting_https", "cloudfront_not_ready")
+	httpsIssue = ""
+	assertStatus("live", "")
 
 	values := url.Values{"name": {"Visitor"}, "email": {"visitor@example.com"}, "message": {"Hello"}, "consent": {"yes"}}
 	if res := sendLead(w, d, "contact", "https://www.example.com", values); res.Code != 201 {
 		t.Fatalf("custom origin submission: %d %s", res.Code, res.Body)
 	}
 	dns.txt = nil
+	assertStatus("awaiting_verification", "txt_missing")
 	if res := sendLead(w, d, "contact", "https://www.example.com", values); res.Code != 403 {
 		t.Fatalf("unverified custom origin submission: %d", res.Code)
 	}
