@@ -73,6 +73,10 @@ describe('Cognito authentication', () => {
     render(<PrelaunchWaitlist><PrelaunchSignup /></PrelaunchWaitlist>);
     expect(screen.queryByRole('button', { name: 'Join the waitlist' })).not.toBeInTheDocument();
     expect(await screen.findByText('The launch waitlist is not available right now.')).toBeVisible();
+    expect(mocks.api).toHaveBeenCalledWith(
+      `/api/launch-waitlist?origin=${encodeURIComponent(window.location.origin)}`,
+      null, { signal: expect.any(AbortSignal) },
+    );
     expect(screen.queryByRole('button', { name: 'Join the waitlist' })).not.toBeInTheDocument();
   });
 

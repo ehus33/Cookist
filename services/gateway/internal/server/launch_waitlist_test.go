@@ -94,20 +94,30 @@ func TestCountdownWaitlistSavesOnlyConsentingVisitorsAndDeduplicatesAcrossRestar
 }
 
 func TestCountdownWaitlistReportsAvailability(t *testing.T) {
-	store, err := openLaunchWaitlist(t.TempDir(), "https://portal.example", "0.0.0.0")
+	const origin = "https://portal.example"
+	store, err := openLaunchWaitlist(t.TempDir(), origin, "0.0.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, store := range []*launchWaitlist{nil, store} {
-		req := httptest.NewRequest(http.MethodGet, launchWaitlistPath, nil)
+	for _, tc := range []struct {
+		store     *launchWaitlist
+		origin    string
+		available bool
+	}{
+		{nil, origin, false},
+		{store, origin, true},
+		{store, "http://localhost:5173", false},
+		{store, "", false},
+	} {
+		req := httptest.NewRequest(http.MethodGet, launchWaitlistPath+"?origin="+tc.origin, nil)
 		rec := httptest.NewRecorder()
-		withLaunchWaitlist(http.NotFoundHandler(), store).ServeHTTP(rec, req)
+		withLaunchWaitlist(http.NotFoundHandler(), tc.store).ServeHTTP(rec, req)
 		var result map[string]bool
 		err := json.Unmarshal(rec.Body.Bytes(), &result)
 		available, found := result["available"]
 		if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" ||
-			err != nil || !found || available != (store != nil) {
-			t.Fatalf("unexpected availability response: %d %s (%v)", rec.Code, rec.Body, err)
+			err != nil || !found || available != tc.available {
+			t.Fatalf("unexpected availability response for %q: %d %s (%v)", tc.origin, rec.Code, rec.Body, err)
 		}
 	}
 }
