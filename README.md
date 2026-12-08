@@ -254,6 +254,13 @@ stock or mark orders paid. Existing blank/business deployments are not converted
   is rejected. Planning failures keep the published design and report an error.
   Uncertain apply/persistence failures retain a recovery lock for an operator.
   Older sites without a saved structured design cannot be reopened automatically.
+- **Publish history** shows the last 10 successful builder publishes, with change
+  summaries and the source version of any rollback. Choose an older version
+  and confirm **Restore** to republish it into a new version using the same
+  reviewed in-place Terraform update and current feature entitlements. Rollback
+  keeps the site URL, infrastructure, lead inbox, analytics, and campaign links;
+  it does not change saved drafts or billing. Sites published before history
+  was added start with their current design; earlier publishes cannot be recovered.
 - **Contact form / Waitlist form** collect names, emails, contact messages, and
   explicit contact consent. Published forms submit natively to the gateway;
   successful submissions show a confirmation with a link back to the published
