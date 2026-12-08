@@ -13,7 +13,8 @@ export function PrelaunchWaitlist({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    void api<unknown>(waitlistPath, null, { signal: controller.signal }).then(result => {
+    const query = new URLSearchParams({ origin: window.location.origin });
+    void api<unknown>(`${waitlistPath}?${query}`, null, { signal: controller.signal }).then(result => {
       if (!result || typeof result !== 'object' || !('available' in result) || typeof result.available !== 'boolean') {
         throw new Error('Unexpected waitlist availability response.');
       }

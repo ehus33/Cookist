@@ -90,7 +90,9 @@ func withLaunchWaitlist(next http.Handler, waitlist *launchWaitlist) http.Handle
 		rw.Header().Set("X-Content-Type-Options", "nosniff")
 		if r.Method == http.MethodGet {
 			rw.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(rw).Encode(map[string]bool{"available": waitlist != nil})
+			_ = json.NewEncoder(rw).Encode(map[string]bool{
+				"available": waitlist != nil && waitlist.origin == r.URL.Query().Get("origin"),
+			})
 			return
 		}
 		if r.Method != http.MethodPost {
