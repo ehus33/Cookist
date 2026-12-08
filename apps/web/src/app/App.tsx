@@ -14,6 +14,7 @@ import '../../../../services/gateway/assets/site_styles.css';
 import { SiteBilling, SiteBillingAccounts } from '../features/billing/SiteBilling';
 import { SiteDomain } from '../features/domains/SiteDomain';
 import { DeploymentAlerts, deploymentAnchor, type AlertDeployment } from '../features/deployments/DeploymentAlerts';
+import { readDeploymentAccessOverride } from '../features/launch/DevFeatureFlags';
 
 type DeploymentTemplate = 'blank' | 'business' | 'storefront' | 'builder';
 type ProductDraft = { id: number; name: string; description: string; price: string; paymentLink: string };
@@ -157,7 +158,13 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   const [loadedActor, setLoadedActor] = useState<string | null>(null);
   const [billingPending, setBillingPending] = useState(false);
   const [billingLink, setBillingLink] = useState<{ url: string; portal: boolean } | null>(null);
-  const currentAccess = loadedActor === authenticatedSession?.actorId ? access : null;
+  const [deploymentAccessOverride] = useState(readDeploymentAccessOverride);
+  const accountAccess = loadedActor === authenticatedSession?.actorId ? access : null;
+  const readOnlyPreview = deploymentAccessOverride.readOnly && accountAccess?.canList;
+  const currentAccess: DeploymentAccess | null = readOnlyPreview && accountAccess ? {
+    ...accountAccess, role: 'viewer', canCreate: false, canDelete: false,
+    canCheckout: false, canManageBilling: false, canConnectDomain: false,
+  } : accountAccess;
   const previewItems = items.split('\n').map(item => item.trim()).filter(Boolean);
   const usesProducts = template === 'storefront' || (template === 'builder' && blocks.some(block => block.type === 'products'));
   const visibleDeployments = loadedActor === authenticatedSession?.actorId ? deployments : [];
@@ -554,7 +561,9 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         <a href={billingLink.url} rel="noreferrer">{billingLink.portal ? 'Continue to Stripe billing portal' : 'Continue to secure Stripe checkout'}</a>
         {!billingLink.portal && ' Access unlocks only after Stripe confirms payment, not when you return from checkout.'}
       </p>}
-      {currentAccess?.role === 'viewer' && <p className="deployment-notice">Your role provides read-only deployment access.</p>}
+      {readOnlyPreview ? <p className="deployment-notice">Local read-only deployment preview is on. <a href="/feature-flags">Change deployment access</a></p>
+        : currentAccess?.role === 'viewer' && <p className="deployment-notice">Your role provides read-only deployment access.</p>}
+      {deploymentAccessOverride.error && authenticatedSession && <p role="alert">{deploymentAccessOverride.error}</p>}
       {currentAccess?.canCreate && !creating && <button type="button" className="secondary" disabled={draftBusy} onClick={() => void draftAction('load')}>Load saved builder draft</button>}
       {loadError && <p role="alert">{loadError}</p>}
       {authenticatedSession && currentAccess?.canList && <DeploymentAlerts key={authenticatedSession.actorId}
@@ -731,6 +740,6 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
       </form>}
     </section>}
-    {authenticatedSession && <WorkspaceFeedback key={authenticatedSession.actorId} session={authenticatedSession} canReview={currentAccess?.role === 'platform_owner'} canEmail={currentAccess?.canEmailFeedback === true} />}
+    {authenticatedSession && <WorkspaceFeedback key={authenticatedSession.actorId} session={authenticatedSession} canReview={accountAccess?.role === 'platform_owner'} canEmail={accountAccess?.canEmailFeedback === true} />}
   </main>;
 }

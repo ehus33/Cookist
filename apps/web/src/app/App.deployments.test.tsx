@@ -1,14 +1,61 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { DevFeatureFlags } from '../features/launch/DevFeatureFlags';
 import * as apiModule from '../shared/api';
 
 const session = { token: 'access-token', actorId: 'owner' };
 const ownerAccess = { role: 'platform_owner', subscribed: true, paymentRequired: false, canList: true, canCreate: true, canDelete: true };
 
+beforeEach(() => {
+  const entries = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => entries.get(key) ?? null,
+    setItem: (key: string, value: string) => entries.set(key, value),
+    removeItem: (key: string) => entries.delete(key),
+  });
+});
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+it('previews read-only deployment actions locally and restores the account permissions in regular mode', async () => {
+  vi.stubEnv('DEV', true);
+  const site = { id: 'a'.repeat(32), name: 'Example', region: 'us-west-2', status: 'ready', canEdit: true, url: 'https://example.cloudfront.net' };
+  vi.spyOn(apiModule, 'api').mockImplementation(async path => path === '/api/deployment-access' ? ownerAccess : [site]);
+  const flags = () => render(<DevFeatureFlags launchGateDefault={false} />);
+  flags();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Deployment access' }), { target: { value: 'read-only' } });
+  cleanup();
+  render(<App authenticatedSession={session} />);
+  expect(await screen.findByText(/Local read-only deployment preview is on/)).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Deployment alerts' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'New deployment' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Delete Example' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Check public page' })).not.toBeInTheDocument();
+
+  cleanup();
+  flags();
+  const setting = screen.getByRole('combobox', { name: 'Deployment access' });
+  expect(setting).toHaveValue('read-only');
+  fireEvent.change(setting, { target: { value: 'regular' } });
+  cleanup();
+  render(<App authenticatedSession={session} />);
+  expect(await screen.findByRole('button', { name: 'Delete Example' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'New deployment' })).toBeEnabled();
+});
+
+it('ignores a saved read-only override in production', async () => {
+  vi.stubEnv('DEV', false);
+  window.localStorage.setItem('roolinx.dev.deployment-access', 'read-only');
+  vi.spyOn(apiModule, 'api').mockImplementation(async path => path === '/api/deployment-access' ? ownerAccess : []);
+  render(<App authenticatedSession={session} />);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'New deployment' })).toBeEnabled());
+  expect(screen.queryByText(/Local read-only deployment preview is on/)).not.toBeInTheDocument();
 });
 
 it('guides custom domain setup and recovers from DNS and HTTPS failures', async () => {

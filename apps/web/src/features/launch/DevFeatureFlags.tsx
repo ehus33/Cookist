@@ -1,6 +1,20 @@
 import { useState } from 'react';
 
 const storageKey = 'roolinx.dev.launch-gate';
+const deploymentAccessKey = 'roolinx.dev.deployment-access';
+
+export function canPreviewDeploymentAccess() {
+  return import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+}
+
+export function readDeploymentAccessOverride(): { readOnly: boolean; error: string } {
+  if (!canPreviewDeploymentAccess()) return { readOnly: false, error: '' };
+  try {
+    return { readOnly: window.localStorage.getItem(deploymentAccessKey) === 'read-only', error: '' };
+  } catch {
+    return { readOnly: false, error: 'Browser storage is unavailable. Regular deployment access is in use.' };
+  }
+}
 
 function parseOverride(value: string | null) {
   return value === 'on' || value === 'off' ? value : 'default';
@@ -16,6 +30,17 @@ export function readLaunchGateOverride(): { value: ReturnType<typeof parseOverri
 
 export function DevFeatureFlags({ launchGateDefault }: { launchGateDefault: boolean }) {
   const [override, setOverride] = useState(readLaunchGateOverride);
+  const [deployment, setDeployment] = useState(readDeploymentAccessOverride);
+
+  function changeDeploymentAccess(readOnly: boolean) {
+    try {
+      if (readOnly) window.localStorage.setItem(deploymentAccessKey, 'read-only');
+      else window.localStorage.removeItem(deploymentAccessKey);
+      setDeployment({ readOnly, error: '' });
+    } catch {
+      setDeployment(previous => ({ ...previous, error: 'Could not save this setting. No change was made.' }));
+    }
+  }
 
   function changeOverride(value: ReturnType<typeof parseOverride>) {
     try {
@@ -39,6 +64,16 @@ export function DevFeatureFlags({ launchGateDefault }: { launchGateDefault: bool
     </label>
     <p>When on, the countdown is shown until the scheduled launch.</p>
     {override.error && <p role="alert">{override.error}</p>}
+    {canPreviewDeploymentAccess() && <>
+      <label>Deployment access{' '}
+        <select value={deployment.readOnly ? 'read-only' : 'regular'} onChange={event => changeDeploymentAccess(event.target.value === 'read-only')}>
+          <option value="regular">Regular access</option>
+          <option value="read-only">Read-only preview</option>
+        </select>
+      </label>
+      <p>Read-only preview hides management actions. Regular access uses your actual account permissions. This setting does not grant or revoke server permissions.</p>
+      {deployment.error && <p role="alert">{deployment.error}</p>}
+    </>}
     <a href="/">Back to app</a>
   </main>;
 }

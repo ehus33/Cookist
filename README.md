@@ -1051,6 +1051,11 @@ preview address. Choose **Use default** to clear the override and use
 available in production builds. Run the local gateway and core as described
 in [Run on Windows](#run-on-windows) to use the workspace APIs.
 
+On a loopback Vite address, **Deployment access** also lets you preview the
+read-only workspace. **Regular access** restores the actions allowed by the
+signed-in account. The setting only changes the local UI and cannot grant or
+revoke gateway permissions.
+
 Web builds keep the gate on by default, including builds served by the local
 gateway. To skip it in a build, set `VITE_LAUNCH_GATE_ENABLED=false` before
 building (or in `.env` before running `.\scripts\start.ps1` or rebuilding with
