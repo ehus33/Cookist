@@ -1,5 +1,15 @@
 # @cookist/web
 
+## 1.11.0
+
+### Minor Changes
+
+- Review a pre-publish checklist that flags starter copy, invalid links, Stripe test links, and forms that need a live check. The checklist warns without blocking publishing.
+- Join the public launch waitlist without creating an account and receive a one-time confirmation when email delivery is configured. The refreshed countdown page only offers signup when waitlist storage is configured and the browser origin matches.
+- Enable an opt-in email pilot for published-site waitlists with signup confirmations, unsubscribe links, and a one-time launch announcement. This is separate from the public countdown waitlist.
+- Create shareable campaign links for ready deployments. Launch Analytics reports redirect clicks separately from page views, contact submissions, and waitlist signups, with a breakdown by campaign. Republish existing contact forms to enable campaign attribution.
+- Let signed-in users suggest features or report problems from the workspace. The platform owner can review submissions in a private inbox, and users can opt in to an email receipt when delivery is configured.
+
 ## 1.10.0
 
 ### Minor Changes
