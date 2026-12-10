@@ -53,6 +53,15 @@ Styles and Terraform templates are embedded by their resource packages; their
 filesystem locations are unchanged.
 Root manifests, environment configuration and runtime data stay in their existing locations.
 
+On the Deployments screen, use **UI view** or **City view** to switch between the
+standard list and a 3D city. Only deployments are built as city buildings, added
+left to right in rows as needed. Use **Add deployment** in the city heading to
+open the deployment form, or select a labeled building to open its management
+controls without switching back to the list. The chosen view is
+remembered for the current browser session. City view uses the same account
+permissions and live deployment data as the list. It uses building assets from
+Prompt Beach; their license and credits are in `apps/web/public/city-assets/ATTRIBUTION.txt`.
+
 Generated dependencies, build outputs and local tool/runtime directories are hidden
 in the VS Code Explorer by [workspace settings](.vscode/settings.json), not deleted.
 They remain available to builds and command-line tools. Remove an exclusion there
@@ -248,6 +257,16 @@ stock or mark orders paid. Existing blank/business deployments are not converted
   Incomplete content and product prices can be saved. Saving is explicit, not
   autosave, and never changes the published site. A draft of an existing site
   retains its edit target; it cannot silently become a new deployment.
+- **Create preview link** shares a read-only snapshot of the current builder
+  edits without saving or publishing them. Anyone with the link can view it
+  without signing in for 24 hours. Each account and organization can have one
+  active link: creating another replaces it, and **Revoke preview link** ends
+  access early. Forms, checkout, outbound buttons, and site analytics are disabled.
+  HTTPS images still load from their hosts. Share the link only with intended
+  reviewers; revocation cannot remove copies they've already made.
+  The gateway needs `COOKIST_PUBLIC_ORIGIN`, and the public proxy must forward
+  `GET` and `HEAD /preview/*` without caching or logging the link (the supplied
+  Caddy config forwards these routes without access logging).
 - **Startup sections** insert editable Hero, Features, Pricing, Testimonials,
   and FAQ layouts using standard elements. One Undo removes the whole inserted
   section. Replace sample copy and supply button destinations before publishing;
@@ -296,12 +315,26 @@ writing to the inbox, counting analytics, or sending email. It does not test the
 public proxy or email delivery. Finally, copy a tagged or tracked link in
 **Campaign links** to share the site.
 
+The **Deployment alerts** dashboard groups deployment, publish, and cleanup
+failures from the deployment list and links to the affected records. It updates
+as deployment status refreshes. Users with deployment management access can
+also check a ready site's canonical public page on demand. A successful recheck
+clears its public-page alert; check results are kept only while the dashboard
+is open. This does not run background uptime checks or send notifications. Use
+**Manage custom domain** on the deployment to check DNS and custom-domain HTTPS.
+
 For **Launch analytics**, publish or republish a builder page with a contact or waitlist form,
 then select **Launch analytics** for that site in Deployments. The private page
 at `/deployments/:id/launch` opens on Analytics. Sites with published forms or
 saved submissions also have a **Leads** tab with the inbox and waitlist CSV
 export. Waitlist email controls appear in Leads only when enabled.
-The report shows the last 30 UTC days of page loads, saved contact messages, and
+The **Launch scorecard** shows the last seven UTC days (including today): recorded
+page views, saved contact messages plus waitlist signups, and submissions per view.
+The campaign comparison separates **Unattributed** traffic from **Other campaigns**
+(the daily campaign limit). Use **View leads** to open the saved submissions for
+that campaign and date range. Deleted entries may still count in analytics; the
+inbox and its filtered CSV only include submissions still saved.
+Expand **30-day analytics** for page loads, saved contact messages, and
 successful waitlist signups in separate daily charts, including a breakdown by
 `utm_source` and `utm_campaign` (for example, `?utm_source=newsletter&utm_campaign=launch`).
 For any ready deployment, use **Campaign links** to create and copy a tracked
@@ -325,6 +358,20 @@ origin; extra campaign combinations are grouped after 50 daily buckets.
 Waitlist conversion is signups divided by recorded views, not a per-visitor measure.
 No historical views are backfilled. The CSV exports the waitlist entries currently
 loaded in the private inbox, including any saved campaign tags, but not contact messages.
+
+**Lead follow-up:** In **Leads**, set each submission to **New**, **Contacted**,
+or **Closed**, and optionally save a private note of up to 1,000 characters.
+Existing submissions start as **New**. Status and notes stay in the private inbox,
+are not included in waitlist CSV exports, and are removed when the submission is deleted.
+
+Operators can opt approved sites into new-lead email alerts. Set
+`COOKIST_LEAD_ALERT_RESEND_API_KEY` (a send-only key), `COOKIST_LEAD_ALERT_FROM`
+(a verified bare sender address), and `COOKIST_LEAD_ALERT_RECIPIENTS` (a JSON
+object mapping deployment IDs to approved inboxes, e.g.
+`{"0123456789abcdef0123456789abcdef":"owner@example.com"}`). Leave all three
+blank to disable alerts. Each site can send up to five alerts per minute.
+Alerts are best effort, include no submission details, and are never sent for
+the first-publish test. Submissions stay saved if email delivery fails.
 
 **Waitlist email pilot:** Keep all waitlist email settings blank to disable sending.
 To enable it, configure the gateway with `COOKIST_RESEND_API_KEY` (a send-only key),
@@ -968,6 +1015,10 @@ configuration, not secrets. Compose derives the web build's mode and issuer
 from the core settings; rebuild the gateway image after changes. Use HTTPS
 or localhost.
 
+Vite proxies API requests to the loopback gateway on port `8080` by default.
+To use a separate local gateway, set `VITE_DEV_GATEWAY_PORT` to its port in
+`apps/web/.env.local`.
+
 Until January 4, 2027 at midnight Pacific Time (08:00 UTC), the web app shows
 the launch countdown and a **Join the waitlist** dialog. The form collects an
 email address and explicit age and launch-email consent without creating an account.
@@ -1008,6 +1059,11 @@ preview address. Choose **Use default** to clear the override and use
 `VITE_LAUNCH_GATE_ENABLED` (off when unset in development). The portal is not
 available in production builds. Run the local gateway and core as described
 in [Run on Windows](#run-on-windows) to use the workspace APIs.
+
+On a loopback Vite address, **Deployment access** also lets you preview the
+read-only workspace. **Regular access** restores the actions allowed by the
+signed-in account. The setting only changes the local UI and cannot grant or
+revoke gateway permissions.
 
 Web builds keep the gate on by default, including builds served by the local
 gateway. To skip it in a build, set `VITE_LAUNCH_GATE_ENABLED=false` before

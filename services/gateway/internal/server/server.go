@@ -60,6 +60,15 @@ func newGateway(coreURL, webDist string, origins []string, deployments *deployme
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Frame-Options", "DENY")
+		if strings.HasPrefix(r.URL.Path, draftPreviewPath) {
+			previewHeaders(w)
+			if deployments == nil {
+				unavailableDraftPreview(w)
+			} else {
+				deployments.viewDraftPreview(w, r)
+			}
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/go/") {
 			if deployments == nil {
 				jsonError(w, 404, "not_found", "Campaign link not found.")
@@ -133,8 +142,8 @@ func newGateway(coreURL, webDist string, origins []string, deployments *deployme
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" {
 			limit := int64(64 * 1024)
-			if r.URL.Path == "/api/builder-draft" || r.URL.Path == "/api/deployments" || strings.HasSuffix(r.URL.Path, "/design") {
-				limit = 524288
+			if r.URL.Path == "/api/builder-draft" || r.URL.Path == draftPreviewRoute || r.URL.Path == "/api/deployments" || strings.HasSuffix(r.URL.Path, "/design") {
+				limit = builderRequestLimit
 			}
 			if r.ContentLength > limit {
 				jsonError(w, 413, "body_too_large", "Request body exceeds the route's size limit.")
@@ -153,7 +162,7 @@ func newGateway(coreURL, webDist string, origins []string, deployments *deployme
 				}
 				return
 			}
-			if r.URL.Path == workspaceFeedbackPath || r.URL.Path == "/api/builder-draft" || r.URL.Path == "/api/deployment-access" || r.URL.Path == "/api/deployments" || strings.HasPrefix(r.URL.Path, "/api/deployments/") {
+			if r.URL.Path == workspaceFeedbackPath || r.URL.Path == "/api/builder-draft" || r.URL.Path == draftPreviewRoute || r.URL.Path == "/api/deployment-access" || r.URL.Path == "/api/deployments" || strings.HasPrefix(r.URL.Path, "/api/deployments/") {
 				if deployments == nil {
 					jsonError(w, 503, "deployments_disabled", "Deployments are not configured on this server.")
 				} else {
@@ -282,6 +291,10 @@ func Run() {
 			log.Fatal("COOKIST_PUBLIC_ORIGIN must be an HTTPS origin without a path for lead forms")
 		}
 		deployments.waitlistEmail, err = configureWaitlistMailer(deployments.publicOrigin)
+		if err != nil {
+			log.Fatal(err)
+		}
+		deployments.leadAlerts, err = configureLeadAlerts()
 		if err != nil {
 			log.Fatal(err)
 		}

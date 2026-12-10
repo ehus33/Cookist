@@ -13,10 +13,14 @@ import type { PageBlock } from '../features/builder/pageBlocks';
 import '../../../../services/gateway/assets/site_styles.css';
 import { SiteBilling, SiteBillingAccounts } from '../features/billing/SiteBilling';
 import { SiteDomain } from '../features/domains/SiteDomain';
+import { DeploymentAlerts, deploymentAnchor, type AlertDeployment } from '../features/deployments/DeploymentAlerts';
+import { DeploymentCity } from '../features/deployments/DeploymentCity';
+import { readDeploymentAccessOverride } from '../features/launch/DevFeatureFlags';
 
 type DeploymentTemplate = 'blank' | 'business' | 'storefront' | 'builder';
 type ProductDraft = { id: number; name: string; description: string; price: string; paymentLink: string };
 type StoreProduct = { name: string; description: string; priceCents: number; paymentLink: string };
+const deploymentViewStorageKey = 'roolinx.deployment-view';
 function newProduct(id: number): ProductDraft {
   return { id, name: '', description: '', price: '', paymentLink: '' };
 }
@@ -36,8 +40,16 @@ const siteStyles: { id: SiteStyle; name: string; description: string }[] = [
 function isSiteStyle(value: unknown): value is SiteStyle {
   return siteStyles.some(style => style.id === value);
 }
-type Deployment = { id: string; name: string; region: string; status: 'running' | 'ready' | 'failed' | 'deleting' | 'cleanup_failed'; url?: string; style?: SiteStyle; canEdit?: boolean; hasLeads?: boolean; lastUpdateError?: string; publishVersion?: number };
+type Deployment = AlertDeployment & { region: string; style?: SiteStyle; canEdit?: boolean; hasLeads?: boolean };
 type BuilderDesign = { name: string; region: string; template: 'builder'; style: SiteStyle; businessName: string; listTitle: string; items: string; blocks: PageBlock[]; products?: StoreProduct[]; draftProducts?: Omit<ProductDraft, 'id'>[]; draftDeploymentId?: string; billingSiteId?: string };
+type DraftPreview = { url: string; expiresAt: string };
+function isDraftPreview(value: unknown): value is DraftPreview {
+  if (!value || typeof value !== 'object' || !('url' in value) || typeof value.url !== 'string' || !URL.canParse(value.url)
+    || !('expiresAt' in value) || typeof value.expiresAt !== 'string' || !Number.isFinite(Date.parse(value.expiresAt))) return false;
+  const url = new URL(value.url);
+  return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash
+    && /^\/preview\/[a-f0-9]{64}\/[a-f0-9]{64}$/.test(url.pathname);
+}
 function isBuilderDesign(value: unknown): value is BuilderDesign {
   if (!value || typeof value !== 'object') return false;
   const design = value as Record<string, unknown>;
@@ -135,10 +147,14 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [billingSiteId, setBillingSiteId] = useState('');
   const [draftBusy, setDraftBusy] = useState(false);
+  const [draftPreview, setDraftPreview] = useState<DraftPreview | null>(null);
   const [editorRevision, setEditorRevision] = useState(0);
   const nextProductId = useRef(2);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [deployments, setDeployments] = useState<Deployment[]>([]);
+  const [deploymentView, setDeploymentView] = useState<'ui' | 'city'>(() =>
+    window.sessionStorage.getItem(deploymentViewStorageKey) === 'city' ? 'city' : 'ui');
+  const [selectedCityDeployment, setSelectedCityDeployment] = useState<string | null>(null);
   const [loadError, setLoadError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -147,7 +163,13 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   const [loadedActor, setLoadedActor] = useState<string | null>(null);
   const [billingPending, setBillingPending] = useState(false);
   const [billingLink, setBillingLink] = useState<{ url: string; portal: boolean } | null>(null);
-  const currentAccess = loadedActor === authenticatedSession?.actorId ? access : null;
+  const [deploymentAccessOverride] = useState(readDeploymentAccessOverride);
+  const accountAccess = loadedActor === authenticatedSession?.actorId ? access : null;
+  const readOnlyPreview = deploymentAccessOverride.readOnly && accountAccess?.canList;
+  const currentAccess: DeploymentAccess | null = readOnlyPreview && accountAccess ? {
+    ...accountAccess, role: 'viewer', canCreate: false, canDelete: false,
+    canCheckout: false, canManageBilling: false, canConnectDomain: false,
+  } : accountAccess;
   const previewItems = items.split('\n').map(item => item.trim()).filter(Boolean);
   const usesProducts = template === 'storefront' || (template === 'builder' && blocks.some(block => block.type === 'products'));
   const visibleDeployments = loadedActor === authenticatedSession?.actorId ? deployments : [];
@@ -158,11 +180,16 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   const sessionVersion = useRef(0);
 
   useEffect(() => {
+    window.sessionStorage.setItem(deploymentViewStorageKey, deploymentView);
+  }, [deploymentView]);
+
+  useEffect(() => {
     sessionVersion.current++;
     requestVersion.current++;
     setAccess(null);
     setLoadedActor(null);
     setDeployments([]);
+    setSelectedCityDeployment(null);
     setCreating(false);
     setDeleteTarget(null);
     setMessage(null);
@@ -176,6 +203,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     setEditingId(null);
     setBillingSiteId('');
     setDraftBusy(false);
+    setDraftPreview(null);
     setName('');
     setBusinessName('');
     setListTitle('Services');
@@ -223,6 +251,14 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     const timer = window.setInterval(() => { void load(); }, 5000);
     return () => { sessionVersion.current++; controller.abort(); window.clearInterval(timer); };
   }, [authenticatedSession]);
+
+  function startNewDeployment() {
+    setCreating(true);
+    setEditingId(null);
+    setBillingSiteId('');
+    setSelectedCityDeployment(null);
+    setMessage(null);
+  }
 
   async function deploy(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -305,6 +341,49 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     setEditorRevision(value => value + 1);
   }
 
+  function builderDraftBody(): BuilderDesign {
+    return { name, region, template: 'builder', style: siteStyle, businessName, listTitle, items, blocks,
+      ...(editingId ? { draftDeploymentId: editingId } : {}),
+      ...(billingSiteId ? { billingSiteId } : {}),
+      draftProducts: products.map(({ name, description, price, paymentLink }) => ({ name, description, price, paymentLink })) };
+  }
+
+  async function previewAction(action: 'create' | 'revoke') {
+    if (!authenticatedSession || draftBusy || !currentAccess?.canCreate) return;
+    const version = sessionVersion.current;
+    setDraftBusy(true);
+    setMessage(null);
+    try {
+      const result = await api<unknown>('/api/builder-draft/preview', authenticatedSession,
+        action === 'create' ? { method: 'PUT', body: builderDraftBody() } : { method: 'DELETE' });
+      if (version !== sessionVersion.current) return;
+      if (action === 'create') {
+        if (!isDraftPreview(result)) throw new Error('The server did not confirm a valid preview link.');
+        setDraftPreview(result);
+      } else {
+        if (!result || typeof result !== 'object' || !('revoked' in result) || result.revoked !== true) {
+          throw new Error('The server did not confirm preview revocation.');
+        }
+        setDraftPreview(null);
+        setMessage({ text: 'Preview link revoked.', error: false });
+      }
+    } catch (error) {
+      if (version === sessionVersion.current) setMessage({ text: errorMessage(error), error: true });
+    } finally {
+      if (version === sessionVersion.current) setDraftBusy(false);
+    }
+  }
+
+  async function copyDraftPreview(url: string) {
+    const version = sessionVersion.current;
+    try {
+      await navigator.clipboard.writeText(url);
+      if (version === sessionVersion.current) setMessage({ text: 'Preview link copied.', error: false });
+    } catch {
+      if (version === sessionVersion.current) setMessage({ text: 'Could not copy automatically. Select and copy the preview link.', error: true });
+    }
+  }
+
   async function draftAction(action: 'save' | 'load' | 'delete') {
     if (!authenticatedSession || draftBusy || !currentAccess?.canCreate) return;
     const version = sessionVersion.current;
@@ -313,10 +392,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     try {
       const result = await api<unknown>('/api/builder-draft', authenticatedSession, {
         method: action === 'save' ? 'PUT' : action === 'delete' ? 'DELETE' : 'GET',
-        ...(action === 'save' ? { body: { name, region, template: 'builder', style: siteStyle, businessName, listTitle, items, blocks,
-          ...(editingId ? { draftDeploymentId: editingId } : {}),
-          ...(billingSiteId ? { billingSiteId } : {}),
-          draftProducts: products.map(({ name, description, price, paymentLink }) => ({ name, description, price, paymentLink })) } } : {}),
+        ...(action === 'save' ? { body: builderDraftBody() } : {}),
       });
       if (version !== sessionVersion.current) return;
       if (action === 'save' && (!result || typeof result !== 'object' || !('draft' in result) || !isBuilderDesign(result.draft))) {
@@ -427,7 +503,49 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     })}</ul>
   </>;
 
-  return <main className={`workspace${creating && template === 'builder' ? ' has-page-builder' : ''}`}>
+  function deploymentActions(deployment: Deployment) {
+    return <>
+      {deployment.style && <small className="site-style-label">Style: {deployment.style}</small>}
+      {deployment.lastUpdateError && <small role="alert">{deployment.lastUpdateError}</small>}
+      {deployment.canEdit && currentAccess?.canCreate && <button type="button" disabled={draftBusy || submitting} onClick={() => void editSite(deployment)}>Edit {deployment.name}</button>}
+      {currentAccess?.billingModel === 'site-features' && currentAccess.role === 'customer_admin' && authenticatedSession &&
+        <SiteBilling key={`${authenticatedSession.actorId}-${deployment.id}`} session={authenticatedSession} siteId={deployment.id} portalOnly />}
+      {currentAccess?.canDelete && <a className="deployment-action-link" href={deploymentLaunchPath(deployment.id)} aria-label={`Launch analytics for ${deployment.name}`}>Launch analytics</a>}
+      {currentAccess?.canDelete && deployment.publishVersion !== undefined &&
+        <a className="deployment-action-link" href={`${deploymentLaunchPath(deployment.id)}#publish-history`} aria-label={`Publish history for ${deployment.name}`}>Publish history</a>}
+      {currentAccess?.canDelete && deployment.status === 'ready' && deployment.url &&
+        <a className="deployment-action-link" href={`${deploymentLaunchPath(deployment.id)}#first-publish`} aria-label={`First publish guide for ${deployment.name}`}>First publish guide</a>}
+      {deployment.url && currentAccess && !currentAccess.paymentRequired &&
+        <a className="deployment-action-link deployment-action-link-external" href={deployment.url} target="_blank" rel="noreferrer">Open site</a>}
+      {deployment.status === 'ready' && deployment.url && currentAccess?.canConnectDomain && authenticatedSession &&
+        <SiteDomain key={`${authenticatedSession.actorId}:${deployment.id}`} session={authenticatedSession} siteId={deployment.id} />}
+      {deployment.status === 'failed' && <small>Deployment failed. An operator must inspect the private Terraform log and state.</small>}
+      {deployment.status === 'running' && <small>If the server was interrupted, an operator must check the worker and state before trying again.</small>}
+      {deployment.status === 'deleting' && <small>Deleting AWS resources. State is retained until cleanup succeeds.</small>}
+      {deployment.status === 'cleanup_failed' && <small>Cleanup failed. State is retained; inspect the private Terraform log, fix the cause, then retry cleanup.</small>}
+      {currentAccess?.canDelete && (deployment.status === 'ready' || deployment.status === 'failed' || deployment.status === 'cleanup_failed') &&
+        <button type="button" disabled={!!deleting} onClick={() => { setDeleteTarget(deployment); setMessage(null); }}
+          aria-label={`${deployment.status === 'cleanup_failed' ? 'Retry cleanup for' : 'Delete'} ${deployment.name}`}>
+          {deployment.status === 'cleanup_failed' ? 'Retry cleanup' : 'Delete resources'}
+        </button>}
+    </>;
+  }
+
+  function deleteConfirmation(target: Deployment) {
+    return <section role="region" aria-label={`Confirm deletion of ${target.name}`}>
+      <h3>Delete {target.name}?</h3>
+      <p>This permanently deletes this deployment's AWS resources, site content, saved design, submissions, and launch analytics. After successful cleanup,
+        its saved state is removed and its deployment slot is freed. Previously incurred AWS charges are not refunded.</p>
+      <button type="button" className="primary" disabled={!!deleting} onClick={() => void deleteDeployment(target)}>
+        {deleting ? 'Starting cleanup...' : 'Confirm delete'}
+      </button>
+      <button type="button" disabled={!!deleting} onClick={() => setDeleteTarget(null)}>Cancel deletion</button>
+    </section>;
+  }
+
+  const selectedCitySite = visibleDeployments.find(site => site.id === selectedCityDeployment);
+
+  return <main className={`workspace${creating && template === 'builder' ? ' has-page-builder' : ''}${!launchId && deploymentView === 'city' ? ' has-city-view' : ''}`}>
     <header>
       <div className="workspace-brand">
         <img src="/roolinx-mascot.svg" width={64} height={64} alt="Roolinx catgirl mascot" />
@@ -462,9 +580,13 @@ export function App({ authenticatedSession, onSignOut, authError }: {
       <div className="section-heading">
         <div><h2>Deployments</h2><p>Create and manage deployments in your AWS account.</p></div>
         <button ref={newDeploymentButton} type="button" className="primary" disabled={!!authenticatedSession && !currentAccess?.canCreate}
-          onClick={() => { setCreating(true); setEditingId(null); setBillingSiteId(''); setMessage(null); }}>
+          onClick={startNewDeployment}>
           <span aria-hidden="true">+</span> New deployment
         </button>
+      </div>
+      <div className="deployment-view-switch" role="group" aria-label="Deployment view">
+        <button type="button" aria-pressed={deploymentView === 'ui'} onClick={() => setDeploymentView('ui')}>UI view</button>
+        <button type="button" aria-pressed={deploymentView === 'city'} onClick={() => setDeploymentView('city')}>City view</button>
       </div>
       {!authenticatedSession && <p className="deployment-notice">Managed deployments require signing in with an authorized account.</p>}
       {authenticatedSession && !currentAccess && !loadError && <p role="status">Checking deployment access...</p>}
@@ -503,47 +625,34 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         <a href={billingLink.url} rel="noreferrer">{billingLink.portal ? 'Continue to Stripe billing portal' : 'Continue to secure Stripe checkout'}</a>
         {!billingLink.portal && ' Access unlocks only after Stripe confirms payment, not when you return from checkout.'}
       </p>}
-      {currentAccess?.role === 'viewer' && <p className="deployment-notice">Your role provides read-only deployment access.</p>}
+      {readOnlyPreview ? <p className="deployment-notice">Local read-only deployment preview is on. <a href="/feature-flags">Change deployment access</a></p>
+        : currentAccess?.role === 'viewer' && <p className="deployment-notice">Your role provides read-only deployment access.</p>}
+      {deploymentAccessOverride.error && authenticatedSession && <p role="alert">{deploymentAccessOverride.error}</p>}
       {currentAccess?.canCreate && !creating && <button type="button" className="secondary" disabled={draftBusy} onClick={() => void draftAction('load')}>Load saved builder draft</button>}
       {loadError && <p role="alert">{loadError}</p>}
-      {visibleDeployments.length > 0 && <ul className="deployment-list">
-        {visibleDeployments.map(deployment => <li key={deployment.id}>
+      {authenticatedSession && currentAccess?.canList && <DeploymentAlerts key={authenticatedSession.actorId}
+        sites={visibleDeployments} session={authenticatedSession} canCheck={currentAccess.canDelete}
+        onOpenDeployment={deploymentView === 'city' ? setSelectedCityDeployment : undefined} />}
+      {deploymentView === 'city' && <DeploymentCity sites={visibleDeployments}
+        emptyMessage={loadError ? 'Deployment data is unavailable.' : !authenticatedSession ? 'Sign in to see your deployments.'
+          : !currentAccess ? 'Checking deployment access...' : !currentAccess.canList ? 'Deployment access is required.'
+          : 'Your city is empty. Create a deployment to add a building.'}
+        selectedSiteId={selectedCityDeployment}
+        canCreate={currentAccess?.canCreate === true && !creating}
+        onCreate={startNewDeployment}
+        selectionContent={selectedCitySite ? <>
+          {deploymentActions(selectedCitySite)}
+          {deleteTarget && deleteTarget.id === selectedCitySite.id && currentAccess?.canDelete && deleteConfirmation(deleteTarget)}
+        </> : null}
+        onSelect={setSelectedCityDeployment} onCloseSelection={() => setSelectedCityDeployment(null)} />}
+      {visibleDeployments.length > 0 && deploymentView === 'ui' && <ul className="deployment-list">
+        {visibleDeployments.map(deployment => <li key={deployment.id} id={deploymentAnchor(deployment.id)} tabIndex={-1}>
           <strong>{deployment.name}</strong> <span>{deployment.region} &mdash; {deployment.status}</span>
-          {deployment.style && <small className="site-style-label">Style: {deployment.style}</small>}
-          {deployment.lastUpdateError && <small role="alert">{deployment.lastUpdateError}</small>}
-          {deployment.canEdit && currentAccess?.canCreate && <button type="button" disabled={draftBusy || submitting} onClick={() => void editSite(deployment)}>Edit {deployment.name}</button>}
-          {currentAccess?.billingModel === 'site-features' && currentAccess.role === 'customer_admin' && authenticatedSession &&
-            <SiteBilling key={`${authenticatedSession.actorId}-${deployment.id}`} session={authenticatedSession} siteId={deployment.id} portalOnly />}
-          {currentAccess?.canDelete && <a href={deploymentLaunchPath(deployment.id)} aria-label={`Launch analytics for ${deployment.name}`}>Launch analytics</a>}
-          {currentAccess?.canDelete && deployment.publishVersion !== undefined &&
-            <a href={`${deploymentLaunchPath(deployment.id)}#publish-history`} aria-label={`Publish history for ${deployment.name}`}>Publish history</a>}
-          {currentAccess?.canDelete && deployment.status === 'ready' && deployment.url &&
-            <a href={`${deploymentLaunchPath(deployment.id)}#first-publish`} aria-label={`First publish guide for ${deployment.name}`}>First publish guide</a>}
-          {deployment.url && currentAccess && !currentAccess.paymentRequired &&
-            <a href={deployment.url} target="_blank" rel="noreferrer">Open site</a>}
-          {deployment.status === 'ready' && deployment.url && currentAccess?.canConnectDomain && authenticatedSession &&
-            <SiteDomain key={`${authenticatedSession.actorId}:${deployment.id}`} session={authenticatedSession} siteId={deployment.id} />}
-          {deployment.status === 'failed' && <small>Deployment failed. An operator must inspect the private Terraform log and state.</small>}
-          {deployment.status === 'running' && <small>If the server was interrupted, an operator must check the worker and state before trying again.</small>}
-          {deployment.status === 'deleting' && <small>Deleting AWS resources. State is retained until cleanup succeeds.</small>}
-          {deployment.status === 'cleanup_failed' && <small>Cleanup failed. State is retained; inspect the private Terraform log, fix the cause, then retry cleanup.</small>}
-          {currentAccess?.canDelete && (deployment.status === 'ready' || deployment.status === 'failed' || deployment.status === 'cleanup_failed') &&
-            <button type="button" disabled={!!deleting} onClick={() => { setDeleteTarget(deployment); setMessage(null); }}
-              aria-label={`${deployment.status === 'cleanup_failed' ? 'Retry cleanup for' : 'Delete'} ${deployment.name}`}>
-              {deployment.status === 'cleanup_failed' ? 'Retry cleanup' : 'Delete resources'}
-            </button>}
+          {deploymentActions(deployment)}
         </li>)}
       </ul>}
-      {deleteTarget && currentAccess?.canDelete && <section role="region" aria-label={`Confirm deletion of ${deleteTarget.name}`}>
-        <h3>Delete {deleteTarget.name}?</h3>
-        <p>This permanently deletes this deployment's AWS resources, site content, saved design, submissions, and launch analytics. After successful cleanup,
-          its saved state is removed and its deployment slot is freed. Previously incurred AWS charges are not refunded.</p>
-        <button type="button" className="primary" disabled={!!deleting} onClick={() => void deleteDeployment(deleteTarget)}>
-          {deleting ? 'Starting cleanup...' : 'Confirm delete'}
-        </button>
-        <button type="button" disabled={!!deleting} onClick={() => setDeleteTarget(null)}>Cancel deletion</button>
-      </section>}
-      {!creating && visibleDeployments.length === 0 && (!authenticatedSession || currentAccess?.canList) && <div className="empty-state">
+      {deploymentView === 'ui' && deleteTarget && currentAccess?.canDelete && deleteConfirmation(deleteTarget)}
+      {deploymentView === 'ui' && !creating && visibleDeployments.length === 0 && (!authenticatedSession || currentAccess?.canList) && <div className="empty-state">
         <h3>Start with a blank slate</h3>
         <p>Choose a business listing, or sell products with a Stripe-powered storefront.</p>
       </div>}
@@ -623,6 +732,22 @@ export function App({ authenticatedSession, onSignOut, authError }: {
           <button type="button" className="secondary" disabled={draftBusy || submitting} onClick={() => void draftAction('delete')}>Delete saved draft</button>
           <p>One private draft per account and organization. Saving is explicit; unsaved changes are lost on reload.</p>
         </div>}
+        {template === 'builder' && <section className="builder-share-preview" aria-label="Share draft preview">
+          <h4>Share draft preview</h4>
+          <p>Anyone with the link can view a read-only snapshot of your current edits for 24 hours. Creating another link replaces the previous one. This does not save or publish your draft.</p>
+          <div className="builder-draft-actions">
+            <button type="button" className="secondary" disabled={draftBusy || submitting || !blocks.length}
+              onClick={() => void previewAction('create')}>Create preview link</button>
+            <button type="button" className="secondary" disabled={draftBusy || submitting}
+              onClick={() => void previewAction('revoke')}>Revoke preview link</button>
+          </div>
+          {draftPreview && <div className="launch-link-row">
+            <label>Shareable preview URL<input readOnly value={draftPreview.url} onFocus={event => event.currentTarget.select()} /></label>
+            <button type="button" className="secondary" disabled={draftBusy} onClick={() => void copyDraftPreview(draftPreview.url)}>Copy preview link</button>
+            <a href={draftPreview.url} target="_blank" rel="noreferrer">Open draft preview</a>
+            <small>Expires <time dateTime={draftPreview.expiresAt}>{new Date(draftPreview.expiresAt).toLocaleString()}</time></small>
+          </div>}
+        </section>}
         {template === 'builder' ? <SiteEditor key={`${editingId ?? 'new-design'}-${editorRevision}`} blocks={blocks} onChange={setBlocks} style={siteStyle} disabled={submitting || draftBusy} catalog={catalogPreview} /> : <div className="site-preview-block">
           <h4>Site preview</h4>
           <div className={`site-preview generated-site site-style-${siteStyle}`} role="region" aria-label="Site preview">
@@ -662,6 +787,6 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
       </form>}
     </section>}
-    {authenticatedSession && <WorkspaceFeedback key={authenticatedSession.actorId} session={authenticatedSession} canReview={currentAccess?.role === 'platform_owner'} canEmail={currentAccess?.canEmailFeedback === true} />}
+    {authenticatedSession && <WorkspaceFeedback key={authenticatedSession.actorId} session={authenticatedSession} canReview={accountAccess?.role === 'platform_owner'} canEmail={accountAccess?.canEmailFeedback === true} />}
   </main>;
 }

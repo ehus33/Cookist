@@ -36,7 +36,7 @@ it('opens Analytics by default and loads the private inbox and email in the Lead
   window.history.replaceState(null, '', path);
   render(<App authenticatedSession={session} />);
   expect(await screen.findByRole('heading', { name: 'Launch analytics for Startup' })).toBeVisible();
-  expect(await screen.findByText(/No launch analytics recorded/)).toBeVisible();
+  expect(await screen.findByRole('table', { name: 'Campaign comparison' })).toBeVisible();
   expect(screen.getByRole('link', { name: 'Back to deployments' })).toHaveAttribute('href', '/');
   expect(screen.queryByRole('heading', { name: 'Deployments' })).not.toBeInTheDocument();
   const analytics = screen.getByRole('tab', { name: 'Analytics' });
@@ -69,7 +69,7 @@ it.each([false, true])('hides irrelevant lead tools (has leads: %s)', async hasL
     throw new Error(`Unexpected request: ${path}`);
   });
   render(<App authenticatedSession={session} />);
-  await screen.findByText(/No launch analytics recorded/);
+  await screen.findByRole('table', { name: 'Campaign comparison' });
   if (hasLeads) {
     fireEvent.click(screen.getByRole('tab', { name: 'Leads' }));
     expect(await screen.findByText('No submissions yet.')).toBeVisible();
@@ -257,6 +257,36 @@ it('saves incomplete private drafts and reloads them with fresh editor history',
   fireEvent.click(screen.getByRole('button', { name: 'Load draft' }));
   await waitFor(() => expect(screen.getByLabelText('Product 1 price (USD)')).toHaveValue('19.'));
   expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+});
+
+it('creates and revokes a reviewer link from unsaved edits without publishing', async () => {
+  const url = `https://portal.example/preview/${'a'.repeat(64)}/${'b'.repeat(64)}`;
+  const api = vi.spyOn(apiModule, 'api').mockImplementation(async (path, _session, options) => {
+    if (path === '/api/deployment-access') return ownerAccess;
+    if (path === '/api/builder-draft/preview') {
+      return options?.method === 'DELETE' ? { revoked: true } : { url, expiresAt: '2027-01-01T00:00:00Z' };
+    }
+    if (path === '/api/deployments' && !options?.method) return [];
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  render(<App authenticatedSession={session} />);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'New deployment' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'New deployment' }));
+  fireEvent.click(screen.getByRole('radio', { name: /Visual builder/ }));
+  const share = screen.getByRole('button', { name: 'Create preview link' });
+  expect(share).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Add Heading' }));
+  fireEvent.click(share);
+  expect(await screen.findByRole('textbox', { name: 'Shareable preview URL' })).toHaveValue(url);
+  expect(screen.getByRole('link', { name: 'Open draft preview' })).toHaveAttribute('href', url);
+  expect(api).toHaveBeenCalledWith('/api/builder-draft/preview', session, {
+    method: 'PUT', body: expect.objectContaining({ blocks: [expect.objectContaining({ type: 'heading' })] }),
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Revoke preview link' }));
+  expect(await screen.findByText('Preview link revoked.')).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Open draft preview' })).not.toBeInTheDocument();
+  expect(api).not.toHaveBeenCalledWith('/api/builder-draft', expect.anything(), expect.anything());
+  expect(api).not.toHaveBeenCalledWith('/api/deployments', expect.anything(), expect.objectContaining({ method: 'POST' }));
 });
 
 it('loads an existing builder site and publishes changes through PATCH without creating another site', async () => {

@@ -86,15 +86,15 @@ func hasProductCatalog(blocks []pageBlock) bool {
 	return false
 }
 
-func renderPageBlocks(blocks []pageBlock, catalog string) string {
-	return renderPageBlocksWithForms(blocks, catalog, "", false)
-}
-
 func leadFormOpening(formBase, blockID string) string {
 	return `<form class="lead-form" method="post" action="` + html.EscapeString(formBase) + "/" + html.EscapeString(blockID) + `">`
 }
 
 func renderPageBlocksWithForms(blocks []pageBlock, catalog, formBase string, waitlistEmail bool) string {
+	return renderBuilderBlocks(blocks, catalog, formBase, waitlistEmail, false)
+}
+
+func renderBuilderBlocks(blocks []pageBlock, catalog, formBase string, waitlistEmail, preview bool) string {
 	var content strings.Builder
 	content.WriteString("<main>")
 	for i, block := range blocks {
@@ -113,10 +113,18 @@ func renderPageBlocksWithForms(blocks []pageBlock, catalog, formBase string, wai
 		case "text":
 			content.WriteString("<p>" + text + "</p>")
 		case "image":
-			fmt.Fprintf(&content, `<img src="%s" alt="%s" loading="lazy" referrerpolicy="no-referrer">`,
-				html.EscapeString(block.URL), html.EscapeString(strings.TrimSpace(block.Alt)))
+			if preview && !safePageURL(block.URL) {
+				content.WriteString("<p>Image preview unavailable.</p>")
+			} else {
+				fmt.Fprintf(&content, `<img src="%s" alt="%s" loading="lazy" referrerpolicy="no-referrer">`,
+					html.EscapeString(block.URL), html.EscapeString(strings.TrimSpace(block.Alt)))
+			}
 		case "button":
-			fmt.Fprintf(&content, `<a class="page-button" href="%s" rel="noreferrer">%s</a>`, html.EscapeString(block.URL), text)
+			if preview {
+				fmt.Fprintf(&content, `<button class="page-button" type="button" disabled>%s</button>`, text)
+			} else {
+				fmt.Fprintf(&content, `<a class="page-button" href="%s" rel="noreferrer">%s</a>`, html.EscapeString(block.URL), text)
+			}
 		case "divider":
 			content.WriteString("<hr>")
 		case "spacer":
@@ -124,8 +132,12 @@ func renderPageBlocksWithForms(blocks []pageBlock, catalog, formBase string, wai
 		case "products":
 			content.WriteString(catalog)
 		case "contact", "waitlist":
+			opening, closing := leadFormOpening(formBase, block.ID), "</form>"
+			if preview {
+				opening, closing = `<fieldset class="lead-form" disabled>`, "</fieldset>"
+			}
 			fmt.Fprintf(&content, `%s<h2>%s</h2><label>Name<input name="name" maxlength="160" autocomplete="name" required></label><label>Email<input type="email" name="email" maxlength="254" autocomplete="email" required></label>`,
-				leadFormOpening(formBase, block.ID), text)
+				opening, text)
 			if block.Type == "contact" {
 				content.WriteString(`<label>Message<textarea name="message" maxlength="2000" rows="4" required></textarea></label>`)
 			}
@@ -135,7 +147,7 @@ func renderPageBlocksWithForms(blocks []pageBlock, catalog, formBase string, wai
 					content.WriteString(`<label class="lead-consent"><input type="checkbox" name="launch_email" value="yes"> Email me when this site launches (optional). I can unsubscribe at any time.</label>`)
 				}
 			}
-			content.WriteString(`<label class="lead-honeypot" aria-hidden="true">Leave empty<input name="website" tabindex="-1" autocomplete="off"></label><label class="lead-consent"><input type="checkbox" name="consent" value="yes" required>I agree this business may contact me about my request.</label><button class="page-button" type="submit">` + map[bool]string{true: "Join waitlist", false: "Send message"}[block.Type == "waitlist"] + `</button></form>`)
+			content.WriteString(`<label class="lead-honeypot" aria-hidden="true">Leave empty<input name="website" tabindex="-1" autocomplete="off"></label><label class="lead-consent"><input type="checkbox" name="consent" value="yes" required>I agree this business may contact me about my request.</label><button class="page-button" type="submit">` + map[bool]string{true: "Join waitlist", false: "Send message"}[block.Type == "waitlist"] + `</button>` + closing)
 		}
 		content.WriteString("</div>")
 		if i+1 == len(blocks) || !blocks[i+1].Beside {

@@ -82,6 +82,7 @@ type deploymentWorker struct {
 	featureProduct                           string
 	publicOrigin                             string
 	waitlistEmail                            *waitlistMailer
+	leadAlerts                               *leadAlertMailer
 	feedbackReceipts                         *feedbackReceiptMailer
 	customDomains                            bool
 	domainResolver                           domainDNS
@@ -189,6 +190,10 @@ func (w *deploymentWorker) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == workspaceFeedbackPath {
 		w.workspaceFeedback(rw, r, access)
+		return
+	}
+	if r.URL.Path == draftPreviewRoute {
+		w.manageDraftPreview(rw, r, access)
 		return
 	}
 	if r.URL.Path == "/api/deployment-access" {

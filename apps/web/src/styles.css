@@ -24,6 +24,13 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .empty-state { padding: 36px 0 12px; }
 .empty-state h3, .empty-state p { margin-bottom: 0; }
 .deployment-list { display: grid; gap: 12px; padding: 0; margin: 24px 0; list-style: none; }
+.deployment-alerts { display: grid; gap: 8px; margin: 20px 0; padding: 14px; border: 1px solid #dfe1da; border-radius: 8px; }
+.deployment-alerts h3, .deployment-alerts p { margin: 0; }
+.deployment-alert-list { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
+.deployment-alert-list li { display: grid; gap: 4px; padding: 10px; border: 1px solid #eadbd1; border-radius: 6px; background: #fff8f1; overflow-wrap: anywhere; }
+.deployment-health-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.deployment-health-controls label { display: grid; gap: 4px; min-width: 0; }
+.deployment-health-controls select { max-width: 100%; }
 .deployment-list li { display: grid; gap: 5px; padding: 12px; border: 1px solid #dfe1da; border-radius: 8px; }
 .deployment-list span, .deployment-list small { color: #64675c; }
 .deployment-list .domain-steps { display: grid; gap: 12px; padding-inline-start: 1.5rem; }
@@ -118,6 +125,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .builder-section-presets { display: grid; gap: 6px; }
 .builder-section-presets button { font-size: .75rem; text-align: left; }
 .builder-draft-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.builder-share-preview { display: grid; gap: 8px; }
+.builder-share-preview > :is(h4, p) { margin: 0; }
 .builder-inbox { display: grid; gap: 12px; }
 .launch-report-page h2 { overflow-wrap: anywhere; }
 .workspace button.workspace-feedback-button {
@@ -171,6 +180,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .builder-inbox-name span { padding: 2px 6px; border-radius: 4px; background: #ebede7; font-size: .75rem; }
 .builder-inbox-message { white-space: pre-wrap; }
 .builder-inbox-details small { color: #64675c; }
+.lead-follow-up { margin-top: 6px; }
+.lead-follow-up summary { cursor: pointer; }
+.lead-follow-up form, .lead-follow-up label { display: grid; gap: 6px; }
+.lead-follow-up form { margin-top: 8px; }
+.lead-follow-up select, .lead-follow-up button { justify-self: start; }
+.lead-follow-up textarea { width: 100%; resize: vertical; }
 .workspace button.builder-inbox-delete {
   justify-self: start; min-height: 36px; padding: 4px 10px; border: 1px solid #dfe1da;
   background: white; color: #963018; font-size: .875rem;
@@ -237,6 +252,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .launch-analytics th, .launch-analytics td { padding: .35rem; text-align: left; overflow-wrap: anywhere; }
 .launch-analytics td { text-align: right; font-variant-numeric: tabular-nums; }
 .launch-analytics th:not(:first-child) { text-align: right; }
+.launch-scorecard-table caption { text-align: left; font-weight: 700; }
+.launch-scorecard-table tbody tr { border-top: 1px solid #eadbd1; }
+.launch-scorecard-table button { display: block; margin-top: .35rem; }
 .workspace .builder-palette-tile {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
   aspect-ratio: 1; min-width: 0; padding: 6px; border: 1px solid #65717b; border-radius: 6px;
