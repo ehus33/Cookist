@@ -1,5 +1,42 @@
 # @cookist/web
 
+## 1.19.0
+
+### Minor Changes
+
+- Add a 3D City view that builds only as many buildings as there are deployments. Create deployments from the city and select a building to manage it without switching to the list. The workspace remembers your chosen view for the current browser session.
+
+## 1.18.0
+
+### Minor Changes
+
+- Add a deployment city view with in-scene management actions, buildings created only for active deployments, and a view preference restored after navigation.
+- 74b6bdc: Switch between a read-only deployment preview and your account's regular access from Feature Flags on localhost. Read-only preview hides management actions without changing server permissions or hiding deployment alerts.
+
+## 1.17.0
+
+### Minor Changes
+
+- Share a read-only snapshot of your current visual builder edits without saving or publishing them. Anyone with the link can view the preview for 24 hours. Revoke the link early or create a new one to replace it. Forms, checkout, outbound buttons, and site analytics are disabled in previews.
+
+## 1.16.0
+
+### Minor Changes
+
+- Track lead follow-up in the private inbox. Mark submissions as New, Contacted, or Closed and save a private note that stays out of waitlist CSV exports. Operators can opt sites into email alerts for new submissions without including lead details.
+
+## 1.15.0
+
+### Minor Changes
+
+- See page views, submissions, and submission rates for the last seven UTC days in the Launch scorecard. Compare campaigns, see unattributed activity separately, and open the leads inbox filtered to the matching campaign and dates. The existing 30-day analytics remain available.
+
+## 1.14.0
+
+### Minor Changes
+
+- d8f018c: Guide custom domain setup through TXT ownership, CNAME routing, and HTTPS checks. See when the last check ran, get recovery instructions for DNS and certificate issues, and use the original CloudFront URL while troubleshooting. Certificate setup and hostname changes remain operator-assisted.
+
 ## 1.13.0
 
 ### Minor Changes

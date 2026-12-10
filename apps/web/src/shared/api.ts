@@ -2,14 +2,16 @@ import type { Session } from './types';
 
 export class ApiError extends Error {
   readonly status: number;
-  constructor(message: string, status: number) {
+  readonly code?: string;
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.code = code;
   }
 }
 
-function isErrorBody(value: unknown): value is { error: { message: string } } {
+function isErrorBody(value: unknown): value is { error: { message: string; code?: unknown } } {
   return typeof value === 'object' && value !== null && 'error' in value
     && typeof value.error === 'object' && value.error !== null && 'message' in value.error
     && typeof value.error.message === 'string';
@@ -32,15 +34,19 @@ export async function api<T>(
   if (!response.ok) {
     const text = await response.text();
     let message = `Request failed (${response.status}).`;
+    let code: string | undefined;
     if (text) {
       try {
         const data: unknown = JSON.parse(text);
-        if (isErrorBody(data)) message = data.error.message;
+        if (isErrorBody(data)) {
+          message = data.error.message;
+          if (typeof data.error.code === 'string') code = data.error.code;
+        }
       } catch {
         message = `The service returned an unexpected response (${response.status}).`;
       }
     }
-    throw new ApiError(message, response.status);
+    throw new ApiError(message, response.status, code);
   }
   return response.json();
 }

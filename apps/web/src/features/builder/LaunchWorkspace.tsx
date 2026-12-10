@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import type { Session } from '../../shared/types';
-import { LaunchAnalytics } from './LaunchAnalytics';
+import { LaunchAnalytics, type CampaignLeadFilter } from './LaunchAnalytics';
 import { LaunchSubmissions } from './LaunchSubmissions';
 import { WaitlistEmail } from './WaitlistEmail';
 
@@ -14,12 +14,20 @@ export function LaunchWorkspace({ deploymentId, session, siteUrl, hasLeads }: {
   const buttons = useRef<Partial<Record<Tab, HTMLButtonElement>>>({});
   const [selected, setSelected] = useState<Tab>('Analytics');
   const [openedLeads, setOpenedLeads] = useState(false);
+  const [leadFilter, setLeadFilter] = useState<CampaignLeadFilter>();
   const current = hasLeads ? selected : 'Analytics';
-  const analytics = <LaunchAnalytics deploymentId={deploymentId} session={session} siteUrl={siteUrl} />;
+  const analytics = <LaunchAnalytics deploymentId={deploymentId} session={session} siteUrl={siteUrl}
+    onViewLeads={hasLeads ? viewCampaignLeads : undefined} />;
 
   function open(tab: Tab) {
     setSelected(tab);
     if (tab === 'Leads') setOpenedLeads(true);
+  }
+
+  function viewCampaignLeads(filter: CampaignLeadFilter) {
+    setLeadFilter(filter);
+    open('Leads');
+    buttons.current.Leads?.focus();
   }
 
   return <div className="launch-report-content">
@@ -44,8 +52,9 @@ export function LaunchWorkspace({ deploymentId, session, siteUrl, hasLeads }: {
       </div>
       <div role="tabpanel" id={`${id}-Leads-panel`} aria-labelledby={`${id}-Leads-tab`} hidden={current !== 'Leads'}>
         {openedLeads && <>
-          <LaunchSubmissions deploymentId={deploymentId} session={session} />
-          <WaitlistEmail deploymentId={deploymentId} session={session} />
+          <LaunchSubmissions deploymentId={deploymentId} session={session} filter={leadFilter}
+            onClearFilter={() => setLeadFilter(undefined)} />
+          <div hidden={!!leadFilter}><WaitlistEmail deploymentId={deploymentId} session={session} /></div>
         </>}
       </div>
     </> : analytics}
