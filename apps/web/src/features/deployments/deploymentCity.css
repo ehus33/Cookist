@@ -51,6 +51,7 @@
 .city-selection-header p { margin-top: 4px; color: #64675c; font-size: .85rem; }
 .workspace button.city-selection-close { flex: 0 0 auto; padding: 6px 10px; background: #ebede7; color: #292b23; }
 .city-selection-actions { display: grid; align-content: start; gap: 8px; overflow-y: auto; min-height: 0; }
+.city-selection-actions > label { display: grid; gap: 4px; }
 .city-selection-actions > small { color: #64675c; }
 .city-selection-actions > a { overflow-wrap: anywhere; }
 .workspace .deployment-action-link {
@@ -64,6 +65,14 @@
 .workspace .deployment-action-link:focus-visible { outline: 2px solid #b83c1e; outline-offset: 2px; }
 .workspace .deployment-action-link-external::after { content: "↗"; color: #963018; font-size: .9rem; }
 .workspace .deployment-city .city-selection-actions > section { margin: 8px 0 0; padding: 12px; border: 1px solid #dfe1da; background: #f7f8f5; }
+.city-selection-actions.city-confirming { display: flex; flex: 1; }
+.workspace .deployment-city .city-confirming > section {
+  display: flex; flex: 1; flex-direction: column; gap: 10px; min-height: 0; margin: 0;
+}
+.city-confirming .delete-confirmation-details { flex: 1; min-height: 0; overflow: auto; overflow-wrap: anywhere; }
+.city-confirming .delete-confirmation-details h3, .city-confirming .delete-confirmation-details p { margin: 0 0 8px; }
+.city-confirming .delete-confirmation-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.workspace .city-confirming .delete-confirmation-buttons button { padding: 8px; }
 .city-selection-actions .domain-steps { display: grid; gap: 12px; padding-inline-start: 1.5rem; }
 .city-selection-actions .domain-steps li { padding: 0; border: 0; overflow-wrap: anywhere; }
 .city-graphics-loading .city-labels, .city-graphics-failed .city-labels {
@@ -76,8 +85,7 @@
 @media (max-width: 540px) {
   .deployment-city { min-height: 400px; }
   .city-heading { inset: 14px 14px auto; }
-  .city-heading-actions { width: 100%; justify-content: space-between; flex-wrap: wrap; }
-  .city-heading p { width: 100%; }
+  .city-heading-actions p { display: none; }
   .workspace .deployment-city .city-selection { top: 112px; right: 10px; bottom: 10px; width: min(340px, calc(100% - 20px)); }
 }
 @media (prefers-reduced-motion: reduce) {

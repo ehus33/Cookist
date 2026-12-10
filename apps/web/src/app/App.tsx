@@ -21,6 +21,10 @@ type DeploymentTemplate = 'blank' | 'business' | 'storefront' | 'builder';
 type ProductDraft = { id: number; name: string; description: string; price: string; paymentLink: string };
 type StoreProduct = { name: string; description: string; priceCents: number; paymentLink: string };
 const deploymentViewStorageKey = 'roolinx.deployment-view';
+function focusDeleteConfirmation(element: HTMLElement | null) {
+  element?.focus();
+}
+
 function newProduct(id: number): ProductDraft {
   return { id, name: '', description: '', price: '', paymentLink: '' };
 }
@@ -531,19 +535,27 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     </>;
   }
 
-  function deleteConfirmation(target: Deployment) {
-    return <section role="region" aria-label={`Confirm deletion of ${target.name}`}>
-      <h3>Delete {target.name}?</h3>
-      <p>This permanently deletes this deployment's AWS resources, site content, saved design, submissions, and launch analytics. After successful cleanup,
-        its saved state is removed and its deployment slot is freed. Previously incurred AWS charges are not refunded.</p>
-      <button type="button" className="primary" disabled={!!deleting} onClick={() => void deleteDeployment(target)}>
-        {deleting ? 'Starting cleanup...' : 'Confirm delete'}
-      </button>
-      <button type="button" disabled={!!deleting} onClick={() => setDeleteTarget(null)}>Cancel deletion</button>
+  function deleteConfirmation(target: Deployment, inCity = false) {
+    return <section role="region" aria-label={`Confirm deletion of ${target.name}`}
+      tabIndex={inCity ? -1 : undefined} ref={inCity ? focusDeleteConfirmation : undefined}>
+      <div className="delete-confirmation-details">
+        <h3>Delete {target.name}?</h3>
+        {inCity && message?.error && <p role="alert">{message.text}</p>}
+        <p>This permanently deletes this deployment's AWS resources, site content, saved design, submissions, and launch analytics. After successful cleanup,
+          its saved state is removed and its deployment slot is freed. Previously incurred AWS charges are not refunded.</p>
+      </div>
+      <div className="delete-confirmation-buttons">
+        <button type="button" className="primary" disabled={!!deleting} onClick={() => void deleteDeployment(target)}>
+          {deleting ? 'Starting cleanup...' : 'Confirm delete'}
+        </button>
+        <button type="button" disabled={!!deleting} onClick={() => setDeleteTarget(null)}>Cancel deletion</button>
+      </div>
     </section>;
   }
 
   const selectedCitySite = visibleDeployments.find(site => site.id === selectedCityDeployment);
+  const cityDeleteTarget = deploymentView === 'city' && currentAccess?.canDelete &&
+    deleteTarget && deleteTarget.id === selectedCitySite?.id ? deleteTarget : null;
 
   return <main className={`workspace${creating && template === 'builder' ? ' has-page-builder' : ''}${!launchId && deploymentView === 'city' ? ' has-city-view' : ''}`}>
     <header>
@@ -633,18 +645,16 @@ export function App({ authenticatedSession, onSignOut, authError }: {
       {authenticatedSession && currentAccess?.canList && <DeploymentAlerts key={authenticatedSession.actorId}
         sites={visibleDeployments} session={authenticatedSession} canCheck={currentAccess.canDelete}
         onOpenDeployment={deploymentView === 'city' ? setSelectedCityDeployment : undefined} />}
-      {deploymentView === 'city' && <DeploymentCity sites={visibleDeployments}
+      {deploymentView === 'city' && <DeploymentCity key={`city:${authenticatedSession?.actorId}`} sites={visibleDeployments} actorId={authenticatedSession?.actorId}
         emptyMessage={loadError ? 'Deployment data is unavailable.' : !authenticatedSession ? 'Sign in to see your deployments.'
           : !currentAccess ? 'Checking deployment access...' : !currentAccess.canList ? 'Deployment access is required.'
           : 'Your city is empty. Create a deployment to add a building.'}
         selectedSiteId={selectedCityDeployment}
         canCreate={currentAccess?.canCreate === true && !creating}
         onCreate={startNewDeployment}
-        selectionContent={selectedCitySite ? <>
-          {deploymentActions(selectedCitySite)}
-          {deleteTarget && deleteTarget.id === selectedCitySite.id && currentAccess?.canDelete && deleteConfirmation(deleteTarget)}
-        </> : null}
-        onSelect={setSelectedCityDeployment} onCloseSelection={() => setSelectedCityDeployment(null)} />}
+        selectionContent={selectedCitySite ? deploymentActions(selectedCitySite) : null}
+        confirmationContent={cityDeleteTarget ? deleteConfirmation(cityDeleteTarget, true) : null}
+        onSelect={setSelectedCityDeployment} onCloseSelection={() => { setSelectedCityDeployment(null); setDeleteTarget(null); }} />}
       {visibleDeployments.length > 0 && deploymentView === 'ui' && <ul className="deployment-list">
         {visibleDeployments.map(deployment => <li key={deployment.id} id={deploymentAnchor(deployment.id)} tabIndex={-1}>
           <strong>{deployment.name}</strong> <span>{deployment.region} &mdash; {deployment.status}</span>
@@ -656,7 +666,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         <h3>Start with a blank slate</h3>
         <p>Choose a business listing, or sell products with a Stripe-powered storefront.</p>
       </div>}
-      {!creating && message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
+      {!creating && message && !(cityDeleteTarget && message.error) && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
       {creating && (!authenticatedSession || currentAccess?.canCreate) && <form className="deployment-form" onSubmit={event => void deploy(event)}>
         <h3>{editingId ? 'Edit existing site' : 'Create a Terraform deployment'}</h3>
         <label>Deployment name<input required maxLength={80} value={name} onChange={event => setName(event.target.value)} /></label>
