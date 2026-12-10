@@ -53,6 +53,15 @@ Styles and Terraform templates are embedded by their resource packages; their
 filesystem locations are unchanged.
 Root manifests, environment configuration and runtime data stay in their existing locations.
 
+On the Deployments screen, use **UI view** or **City view** to switch between the
+standard list and a 3D city. Only deployments are built as city buildings, added
+left to right in rows as needed. Use **Add deployment** in the city heading to
+open the deployment form, or select a labeled building to open its management
+controls without switching back to the list. The chosen view is
+remembered for the current browser session. City view uses the same account
+permissions and live deployment data as the list. It uses building assets from
+Prompt Beach; their license and credits are in `apps/web/public/city-assets/ATTRIBUTION.txt`.
+
 Generated dependencies, build outputs and local tool/runtime directories are hidden
 in the VS Code Explorer by [workspace settings](.vscode/settings.json), not deleted.
 They remain available to builds and command-line tools. Remove an exclusion there

@@ -33,10 +33,11 @@ function CheckedAt({ value }: { value: string }) {
   return <small>Checked <time dateTime={value}>{new Date(value).toLocaleString()}</time></small>;
 }
 
-export function DeploymentAlerts({ sites, session, canCheck }: {
+export function DeploymentAlerts({ sites, session, canCheck, onOpenDeployment }: {
   sites: AlertDeployment[];
   session: Session;
   canCheck: boolean;
+  onOpenDeployment?: (id: string) => void;
 }) {
   const heading = useId();
   const [selectedId, setSelectedId] = useState('');
@@ -100,7 +101,10 @@ export function DeploymentAlerts({ sites, session, canCheck }: {
         <strong>{site.name}: {issue.title}</strong>
         <p>{issue.detail}</p>
         {checkedAt && <CheckedAt value={checkedAt} />}
-        <a href={`#${deploymentAnchor(site.id)}`}>View deployment: {site.name}</a>
+        <a className="deployment-action-link" href={`#${deploymentAnchor(site.id)}`} onClick={onOpenDeployment ? event => {
+          event.preventDefault();
+          onOpenDeployment(site.id);
+        } : undefined}>View deployment: {site.name}</a>
       </li>)}
     </ul>}
     <p>Deployment status refreshes automatically. Public availability is checked on demand, not monitored continuously.</p>

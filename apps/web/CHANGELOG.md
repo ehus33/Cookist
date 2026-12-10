@@ -1,5 +1,18 @@
 # @cookist/web
 
+## 1.19.0
+
+### Minor Changes
+
+- Add a 3D City view that builds only as many buildings as there are deployments. Create deployments from the city and select a building to manage it without switching to the list. The workspace remembers your chosen view for the current browser session.
+
+## 1.18.0
+
+### Minor Changes
+
+- Add a deployment city view with in-scene management actions, buildings created only for active deployments, and a view preference restored after navigation.
+- 74b6bdc: Switch between a read-only deployment preview and your account's regular access from Feature Flags on localhost. Read-only preview hides management actions without changing server permissions or hiding deployment alerts.
+
 ## 1.17.0
 
 ### Minor Changes

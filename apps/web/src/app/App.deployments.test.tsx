@@ -9,6 +9,7 @@ const ownerAccess = { role: 'platform_owner', subscribed: true, paymentRequired:
 
 beforeEach(() => {
   const entries = new Map<string, string>();
+  window.sessionStorage.clear();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => entries.get(key) ?? null,
     setItem: (key: string, value: string) => entries.set(key, value),
@@ -21,6 +22,111 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+});
+
+it('shows the deployment controls in city view without switching back to the UI list', async () => {
+  const sites = [
+    { id: 'one', name: 'Cafe', region: 'us-west-2', status: 'ready', canEdit: true, url: 'https://cafe.cloudfront.net', publishVersion: 1 },
+    { id: 'two', name: 'Shop', region: 'eu-west-1', status: 'failed' },
+  ];
+  vi.spyOn(apiModule, 'api').mockImplementation(async path => path === '/api/deployment-access' ? ownerAccess : sites);
+  render(<App authenticatedSession={session} />);
+  expect(await screen.findByRole('button', { name: 'Edit Cafe' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'UI view' })).toHaveAttribute('aria-pressed', 'true');
+
+  fireEvent.click(screen.getByRole('button', { name: 'City view' }));
+  const city = screen.getByRole('region', { name: 'City view' });
+  expect(screen.getByRole('button', { name: 'City view' })).toHaveAttribute('aria-pressed', 'true');
+  expect(within(city).getByRole('alert')).toHaveTextContent('3D city could not be displayed');
+  expect(within(city).getByRole('button', { name: /Cafe.*us-west-2.*Ready/ })).toBeVisible();
+  expect(within(city).getByRole('button', { name: /Shop.*eu-west-1.*Failed/ })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Edit Cafe' })).not.toBeInTheDocument();
+
+  fireEvent.click(within(city).getByRole('button', { name: /Cafe/ }));
+  const cafeActions = screen.getByRole('region', { name: 'Manage Cafe' });
+  expect(cafeActions).toBeVisible();
+  expect(within(cafeActions).getByRole('button', { name: 'Edit Cafe' })).toBeVisible();
+  expect(within(cafeActions).getByRole('link', { name: 'Launch analytics for Cafe' })).toBeVisible();
+  expect(within(cafeActions).getByRole('link', { name: 'Publish history for Cafe' })).toBeVisible();
+  expect(within(cafeActions).getByRole('link', { name: 'First publish guide for Cafe' })).toBeVisible();
+  expect(within(cafeActions).getByRole('link', { name: 'Open site' })).toHaveAttribute('href', 'https://cafe.cloudfront.net');
+  expect(within(cafeActions).getByRole('button', { name: 'Delete Cafe' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'City view' })).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(within(cafeActions).getByRole('button', { name: 'Delete Cafe' }));
+  expect(within(cafeActions).getByRole('region', { name: 'Confirm deletion of Cafe' })).toBeVisible();
+  fireEvent.click(within(cafeActions).getByRole('button', { name: 'Cancel deletion' }));
+  expect(within(cafeActions).queryByRole('region', { name: 'Confirm deletion of Cafe' })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('link', { name: 'View deployment: Shop' }));
+  expect(screen.getByRole('region', { name: 'Manage Shop' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'City view' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.queryByRole('button', { name: 'Edit Cafe' })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'UI view' }));
+  expect(screen.getByRole('button', { name: 'UI view' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Edit Cafe' })).toBeVisible();
+});
+
+it('does not present an empty city as a successful deployment load after an error', async () => {
+  vi.spyOn(apiModule, 'api').mockRejectedValue(new Error('Deployments unavailable'));
+  render(<App authenticatedSession={session} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Deployments unavailable');
+  fireEvent.click(screen.getByRole('button', { name: 'City view' }));
+  expect(screen.getByText('Deployment data is unavailable.')).toBeVisible();
+  expect(screen.queryByText(/Your city is empty/)).not.toBeInTheDocument();
+});
+
+it('shows an honest empty city when the deployment list is empty', async () => {
+  vi.spyOn(apiModule, 'api').mockImplementation(async path => path === '/api/deployment-access' ? ownerAccess : []);
+  render(<App authenticatedSession={session} />);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'New deployment' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'City view' }));
+  expect(screen.getByText(/Your city is empty/)).toBeVisible();
+});
+
+it('starts deployment creation from the city and adds the deployment without leaving city view', async () => {
+  const deployment = { id: 'a'.repeat(32), name: 'Parkside Cafe', region: 'us-west-2', status: 'running' };
+  const api = vi.spyOn(apiModule, 'api').mockImplementation(async (path, _, options) => {
+    if (path === '/api/deployment-access') return ownerAccess;
+    if (path === '/api/deployments' && options?.method === 'POST') return deployment;
+    return [];
+  });
+  render(<App authenticatedSession={session} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'City view' }));
+  const city = screen.getByRole('region', { name: 'City view' });
+  fireEvent.click(within(city).getByRole('button', { name: 'Add deployment' }));
+
+  expect(await screen.findByRole('heading', { name: 'Create a Terraform deployment' })).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Deployment name'), { target: { value: 'Parkside Cafe' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Deploy site' }));
+
+  expect(await screen.findByText('Deployment started. It may take several minutes.')).toBeVisible();
+  expect(api).toHaveBeenCalledWith('/api/deployments', session, expect.objectContaining({
+    method: 'POST', body: expect.objectContaining({ name: 'Parkside Cafe' }),
+  }));
+  expect(screen.getByRole('button', { name: 'City view' })).toHaveAttribute('aria-pressed', 'true');
+  expect(within(city).getByRole('button', { name: /Parkside Cafe.*us-west-2.*Running/ })).toBeVisible();
+});
+
+it('restores the selected deployment view after returning from another route', async () => {
+  const id = 'a'.repeat(32);
+  const sites = [{ id, name: 'Cafe', region: 'us-west-2', status: 'ready' }];
+  vi.spyOn(apiModule, 'api').mockImplementation(async path => path === '/api/deployment-access' ? ownerAccess : sites);
+  render(<App authenticatedSession={session} />);
+  expect(await screen.findByRole('button', { name: 'UI view' })).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(screen.getByRole('button', { name: 'City view' }));
+  await waitFor(() => expect(window.sessionStorage.getItem('roolinx.deployment-view')).toBe('city'));
+
+  cleanup();
+  window.history.pushState({}, '', `/deployments/${id}/launch`);
+  render(<App authenticatedSession={session} />);
+  expect(await screen.findByRole('heading', { name: 'Launch analytics for Cafe' })).toBeVisible();
+
+  cleanup();
+  window.history.pushState({}, '', '/');
+  render(<App authenticatedSession={session} />);
+  expect(await screen.findByRole('region', { name: 'City view' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'City view' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 it('previews read-only deployment actions locally and restores the account permissions in regular mode', async () => {
@@ -37,6 +143,10 @@ it('previews read-only deployment actions locally and restores the account permi
   expect(screen.getByRole('button', { name: 'New deployment' })).toBeDisabled();
   expect(screen.queryByRole('button', { name: 'Delete Example' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Check public page' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'City view' }));
+  expect(screen.getByRole('region', { name: 'City view' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Add deployment' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'UI view' }));
 
   cleanup();
   flags();
