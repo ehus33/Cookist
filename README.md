@@ -59,8 +59,18 @@ left to right in rows as needed. Use **Add deployment** in the city heading to
 open the deployment form, or select a labeled building to open its management
 controls without switching back to the list. The chosen view is
 remembered for the current browser session. City view uses the same account
-permissions and live deployment data as the list. It uses building assets from
-Prompt Beach; their license and credits are in `apps/web/public/city-assets/ATTRIBUTION.txt`.
+permissions and live deployment data as the list. Use **Building style** in a
+building's panel to choose its appearance. This is a personal preference saved
+in the current browser, not a change to the deployed site.
+
+Building height is cosmetic and does not represent storage usage.
+While a deployment is being deleted, City view shows a bulldozer, excavator,
+and workers in front of the building. They stay still if the browser requests
+reduced motion and leave when cleanup succeeds or fails.
+The glass tower was modeled in Blender; regenerate its glTF asset with
+`blender --background --python-exit-code 1 --python scripts/build-city-tower.py`.
+Other building assets are from Prompt Beach; their license and credits are in
+`apps/web/public/city-assets/ATTRIBUTION.txt`.
 
 Generated dependencies, build outputs and local tool/runtime directories are hidden
 in the VS Code Explorer by [workspace settings](.vscode/settings.json), not deleted.
@@ -914,7 +924,8 @@ The worker runs one deployment or cleanup at a time and persists its status. A f
 apply or interrupted process may leave billable resources and partial state.
 The worker retains `.worker.lock` in those cases and refuses further deployments.
 Use **Delete resources** on a ready or failed deployment and confirm permanent
-deletion. `DELETE /api/deployments/<id>` requires an authorized management role
+deletion. In City view, the confirmation replaces the building's controls until
+you confirm or cancel. `DELETE /api/deployments/<id>` requires an authorized management role
 and matching tenant (or the platform owner) and returns HTTP 202
 with `deleting` status. Terraform runs `init` with the original provider lock
 file, then `destroy` using the original configuration, variables, and state.

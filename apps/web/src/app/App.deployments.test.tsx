@@ -53,9 +53,12 @@ it('shows the deployment controls in city view without switching back to the UI 
   expect(within(cafeActions).getByRole('button', { name: 'Delete Cafe' })).toBeVisible();
   expect(screen.getByRole('button', { name: 'City view' })).toHaveAttribute('aria-pressed', 'true');
   fireEvent.click(within(cafeActions).getByRole('button', { name: 'Delete Cafe' }));
-  expect(within(cafeActions).getByRole('region', { name: 'Confirm deletion of Cafe' })).toBeVisible();
+  expect(within(cafeActions).getByRole('region', { name: 'Confirm deletion of Cafe' })).toHaveFocus();
+  expect(within(cafeActions).queryByRole('combobox', { name: 'Building style' })).not.toBeInTheDocument();
+  expect(within(cafeActions).queryByRole('button', { name: 'Edit Cafe' })).not.toBeInTheDocument();
   fireEvent.click(within(cafeActions).getByRole('button', { name: 'Cancel deletion' }));
   expect(within(cafeActions).queryByRole('region', { name: 'Confirm deletion of Cafe' })).not.toBeInTheDocument();
+  expect(within(cafeActions).getByRole('button', { name: 'Edit Cafe' })).toBeVisible();
 
   fireEvent.click(screen.getByRole('link', { name: 'View deployment: Shop' }));
   expect(screen.getByRole('region', { name: 'Manage Shop' })).toBeVisible();
@@ -82,6 +85,29 @@ it('shows an honest empty city when the deployment list is empty', async () => {
   await waitFor(() => expect(screen.getByRole('button', { name: 'New deployment' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'City view' }));
   expect(screen.getByText(/Your city is empty/)).toBeVisible();
+});
+
+it('remembers each building style across visits', async () => {
+  const sites = [
+    { id: 'one', name: 'Cafe', region: 'us-west-2', status: 'ready' },
+    { id: 'two', name: 'Shop', region: 'eu-west-1', status: 'running' },
+  ];
+  vi.spyOn(apiModule, 'api').mockImplementation(async path => path === '/api/deployment-access' ? ownerAccess : sites);
+  window.sessionStorage.setItem('roolinx.deployment-view', 'city');
+  render(<App authenticatedSession={session} />);
+  const select = async (name: string) => {
+    const city = screen.getByRole('region', { name: 'City view' });
+    fireEvent.click(await within(city).findByRole('button', { name: new RegExp(name) }));
+    return within(screen.getByRole('region', { name: `Manage ${name}` }));
+  };
+  const cafe = await select('Cafe');
+  fireEvent.change(cafe.getByRole('combobox', { name: 'Building style' }), { target: { value: 'tower' } });
+  const shop = await select('Shop');
+  expect(shop.getByRole('combobox', { name: 'Building style' })).toHaveValue('cafe');
+
+  cleanup();
+  render(<App authenticatedSession={session} />);
+  expect((await select('Cafe')).getByRole('combobox', { name: 'Building style' })).toHaveValue('tower');
 });
 
 it('starts deployment creation from the city and adds the deployment without leaving city view', async () => {
@@ -407,6 +433,31 @@ it('shows cleanup errors without removing the deployment and allows retry confir
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not confirm cleanup: Worker busy');
   expect(screen.getByText('us-west-2 — cleanup_failed')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Confirm delete' })).toBeEnabled();
+});
+
+it('shows cleanup errors in the city confirmation and can retry without leaving the city', async () => {
+  const site = { id: 'site', name: 'Cafe', region: 'us-west-2', status: 'ready' };
+  let attempts = 0;
+  const api = vi.spyOn(apiModule, 'api').mockImplementation(async (path, _, options) => {
+    if (path === '/api/deployment-access') return ownerAccess;
+    if (path === '/api/deployments/site' && options?.method === 'DELETE') {
+      if (++attempts === 1) throw new Error('Worker busy');
+      return { ...site, status: 'deleting' };
+    }
+    return [site];
+  });
+  window.sessionStorage.setItem('roolinx.deployment-view', 'city');
+  render(<App authenticatedSession={session} />);
+  const city = within(screen.getByRole('region', { name: 'City view' }));
+  fireEvent.click(await city.findByRole('button', { name: /^Cafe/ }));
+  fireEvent.click(city.getByRole('button', { name: 'Delete Cafe' }));
+  const confirmation = within(city.getByRole('region', { name: 'Confirm deletion of Cafe' }));
+  expect(api).not.toHaveBeenCalledWith('/api/deployments/site', session, { method: 'DELETE' });
+  fireEvent.click(confirmation.getByRole('button', { name: 'Confirm delete' }));
+  expect(await confirmation.findByRole('alert')).toHaveTextContent('Could not confirm cleanup: Worker busy');
+  fireEvent.click(confirmation.getByRole('button', { name: 'Confirm delete' }));
+  expect(await city.findByRole('button', { name: /Cafe.*Deleting.*Demolition crew on site/ })).toBeVisible();
+  expect(city.queryByRole('region', { name: 'Confirm deletion of Cafe' })).not.toBeInTheDocument();
 });
 
 it('gates unconfigured accounts without requesting deployment data', async () => {

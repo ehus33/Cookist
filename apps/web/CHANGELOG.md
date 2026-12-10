@@ -1,5 +1,13 @@
 # @cookist/web
 
+## 1.20.0
+
+### Minor Changes
+
+- Choose a building style for each deployment in City view, including a new Blender-modeled glass tower. Style choices are remembered in the current browser.
+
+  City view keeps deletion confirmation visible and shows a bulldozer, excavator, and workers in action while cleanup is in progress.
+
 ## 1.19.0
 
 ### Minor Changes
