@@ -88,7 +88,7 @@ export function CompanyAgents<Draft>({ session, canApply, isDraft, onApply }: {
 
   return <section className="builder-share-preview" aria-label="Company agents">
     <h3>Company agents</h3>
-    <p>Review any local AI results before using them. Nothing is published. <a href={companyMarketplacePath}>Browse agent packages</a>.</p>
+    <p>Review any local AI results before using them. Nothing is published. <a className="app-inline-link" href={companyMarketplacePath}>Browse agent packages</a>.</p>
     {error && <p role="alert">{error}</p>}
     {result === undefined ? error
       ? <button type="button" className="secondary" onClick={() => setReload(value => value + 1)}>Reload company workspace</button>

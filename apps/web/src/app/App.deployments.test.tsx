@@ -435,6 +435,32 @@ it('shows cleanup errors without removing the deployment and allows retry confir
   expect(screen.getByRole('button', { name: 'Confirm delete' })).toBeEnabled();
 });
 
+it('shows stale AWS credentials after a rejected cleanup and lets the operator recheck', async () => {
+  let checks = 0;
+  vi.spyOn(apiModule, 'api').mockImplementation(async (path, _, options) => {
+    if (path === '/api/deployment-access') return { ...ownerAccess, canCheckAws: true };
+    if (path === '/api/deployments/aws-readiness') {
+      checks++;
+      return { status: 'connected' };
+    }
+    if (options?.method === 'DELETE') {
+      throw new apiModule.ApiError('Renew the worker SSO session.', 503, 'aws_sign_in_required');
+    }
+    return [{ id: 'failed', name: 'Rocket', region: 'us-west-2', status: 'cleanup_failed' }];
+  });
+  render(<App authenticatedSession={session} />);
+  expect(await screen.findByText('AWS connected')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry cleanup for Rocket' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }));
+  expect(await screen.findByText('AWS sign-in required')).toBeVisible();
+  expect(screen.getByText('Renew the worker SSO session.')).toBeVisible();
+  expect(screen.getByText('us-west-2 — cleanup_failed')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Load saved builder draft' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Recheck AWS access' }));
+  expect(await screen.findByText('AWS connected')).toBeVisible();
+  expect(checks).toBe(2);
+});
+
 it('shows cleanup errors in the city confirmation and can retry without leaving the city', async () => {
   const site = { id: 'site', name: 'Cafe', region: 'us-west-2', status: 'ready' };
   let attempts = 0;

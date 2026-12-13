@@ -40,7 +40,7 @@ export function FirstPublish({ deploymentId, session, siteUrl, campaignReady }: 
     <h3>First publish guide</h3>
     <ol>
       <li>
-        <p><strong>Verify your public page.</strong> <a href={siteUrl} target="_blank" rel="noreferrer">Open the published page</a> to review how it looks.</p>
+        <p><strong>Verify your public page.</strong> <a className="app-inline-link" href={siteUrl} target="_blank" rel="noreferrer">Open the published page</a> to review how it looks.</p>
         <button type="button" className="secondary" disabled={pending !== null} onClick={() => void run('page')}>
           {pending === 'page' ? 'Checking public page...' : 'Check public page'}
         </button>
@@ -55,7 +55,7 @@ export function FirstPublish({ deploymentId, session, siteUrl, campaignReady }: 
         {tested && <p role="status">Test lead passed form validation. No lead was saved.</p>}
       </li>
       <li><p><strong>Share your first campaign.</strong> {campaignReady ?
-        <><a href="#campaign-links">Go to Campaign links</a> to copy a tagged link, or create and copy a tracked link if available.</> :
+        <><a className="app-inline-link" href="#campaign-links">Go to Campaign links</a> to copy a tagged link, or create and copy a tracked link if available.</> :
         'Campaign links are available when launch analytics loads.'}</p></li>
     </ol>
     {error && <p role="alert">{error}</p>}

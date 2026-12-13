@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { api, errorMessage } from '../shared/api';
+import { api, ApiError, errorMessage } from '../shared/api';
 import type { Session } from '../shared/types';
 import { SiteEditor } from '../features/builder/SiteEditor';
 import { CompanyAgents } from '../features/builder/CompanyAgents';
@@ -68,7 +68,7 @@ function isBuilderDesign(value: unknown): value is BuilderDesign {
     && (design.draftProducts === undefined || (Array.isArray(design.draftProducts) && design.draftProducts.every(product =>
       product && typeof product === 'object' && ['name', 'description', 'price', 'paymentLink'].every(key => typeof product[key] === 'string'))));
 }
-type DeploymentAccess = { role: string; subscribed: boolean; paymentRequired: boolean; canList: boolean; canCreate: boolean; canDelete: boolean; canCheckout?: boolean; canManageBilling?: boolean; canConnectDomain?: boolean; canEmailFeedback?: boolean; canUseCompanyAgents?: boolean; billingModel?: 'site-features' };
+type DeploymentAccess = { role: string; subscribed: boolean; paymentRequired: boolean; canList: boolean; canCreate: boolean; canDelete: boolean; canCheckout?: boolean; canManageBilling?: boolean; canConnectDomain?: boolean; canEmailFeedback?: boolean; canUseCompanyAgents?: boolean; canCheckAws?: boolean; billingModel?: 'site-features' };
 
 function isDeploymentAccess(value: unknown): value is DeploymentAccess {
   if (!value || typeof value !== 'object') return false;
@@ -83,7 +83,15 @@ function isDeploymentAccess(value: unknown): value is DeploymentAccess {
     && (access.canConnectDomain === undefined || typeof access.canConnectDomain === 'boolean')
     && (access.canEmailFeedback === undefined || typeof access.canEmailFeedback === 'boolean')
     && (access.canUseCompanyAgents === undefined || typeof access.canUseCompanyAgents === 'boolean')
+    && (access.canCheckAws === undefined || typeof access.canCheckAws === 'boolean')
     && (access.billingModel === undefined || access.billingModel === 'site-features');
+}
+
+type AwsReadiness = { status: 'connected' } | { status: 'sign_in_required' | 'unavailable'; message: string };
+function isAwsReadiness(value: unknown): value is AwsReadiness {
+  return !!value && typeof value === 'object' && 'status' in value
+    && (value.status === 'connected' || ((value.status === 'sign_in_required' || value.status === 'unavailable')
+      && 'message' in value && typeof value.message === 'string' && value.message.trim() !== ''));
 }
 
 function isDeployment(value: unknown): value is Deployment {
@@ -166,6 +174,9 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   const [deleting, setDeleting] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Deployment | null>(null);
   const [access, setAccess] = useState<DeploymentAccess | null>(null);
+  const [awsReadiness, setAwsReadiness] = useState<AwsReadiness | null>(null);
+  const [awsCheck, setAwsCheck] = useState(0);
+  const awsRequestVersion = useRef(0);
   const [loadedActor, setLoadedActor] = useState<string | null>(null);
   const [billingPending, setBillingPending] = useState(false);
   const [billingLink, setBillingLink] = useState<{ url: string; portal: boolean } | null>(null);
@@ -174,8 +185,9 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   const readOnlyPreview = deploymentAccessOverride.readOnly && accountAccess?.canList;
   const currentAccess: DeploymentAccess | null = readOnlyPreview && accountAccess ? {
     ...accountAccess, role: 'viewer', canCreate: false, canDelete: false,
-    canCheckout: false, canManageBilling: false, canConnectDomain: false,
+    canCheckout: false, canManageBilling: false, canConnectDomain: false, canCheckAws: false,
   } : accountAccess;
+  const canCheckAws = currentAccess?.canCheckAws === true;
   const previewItems = items.split('\n').map(item => item.trim()).filter(Boolean);
   const usesProducts = template === 'storefront' || (template === 'builder' && blocks.some(block => block.type === 'products'));
   const visibleDeployments = loadedActor === authenticatedSession?.actorId ? deployments : [];
@@ -188,6 +200,21 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   useEffect(() => {
     window.sessionStorage.setItem(deploymentViewStorageKey, deploymentView);
   }, [deploymentView]);
+
+  useEffect(() => {
+    setAwsReadiness(null);
+    if (!authenticatedSession || !canCheckAws) return;
+    const controller = new AbortController();
+    const version = ++awsRequestVersion.current;
+    const isCurrent = () => !controller.signal.aborted && version === awsRequestVersion.current;
+    void api<unknown>('/api/deployments/aws-readiness', authenticatedSession, { signal: controller.signal }).then(result => {
+      if (!isAwsReadiness(result)) throw new Error('The server returned an invalid AWS access status.');
+      if (isCurrent()) setAwsReadiness(result);
+    }).catch(error => {
+      if (isCurrent()) setAwsReadiness({ status: 'unavailable', message: errorMessage(error) });
+    });
+    return () => controller.abort();
+  }, [authenticatedSession, canCheckAws, awsCheck]);
 
   useEffect(() => {
     if (!currentAccess?.canCreate || launchId) return;
@@ -270,6 +297,16 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     return () => { sessionVersion.current++; controller.abort(); window.clearInterval(timer); };
   }, [authenticatedSession]);
 
+  function recordAwsBlock(error: unknown) {
+    if (!canCheckAws || !(error instanceof ApiError)) return false;
+    const status = error.code === 'aws_sign_in_required' ? 'sign_in_required'
+      : error.code === 'aws_unavailable' ? 'unavailable' : null;
+    if (!status) return false;
+    awsRequestVersion.current++;
+    setAwsReadiness({ status, message: error.message });
+    return true;
+  }
+
   function startNewDeployment() {
     setCreating(true);
     setEditingId(null);
@@ -333,7 +370,9 @@ export function App({ authenticatedSession, onSignOut, authError }: {
       setLoadError('');
       setMessage({ text: editingId ? 'Site update started. The existing URL and infrastructure are retained.' : 'Deployment started. It may take several minutes.', error: false });
     } catch (error) {
-      if (version === sessionVersion.current) setMessage({ text: `Could not confirm deployment: ${errorMessage(error)} Check the deployment list before trying again.`, error: true });
+      if (version === sessionVersion.current) setMessage({ text: recordAwsBlock(error)
+        ? 'Deployment not started. Check AWS access before trying again.'
+        : `Could not confirm deployment: ${errorMessage(error)} Check the deployment list before trying again.`, error: true });
     } finally {
       if (version === sessionVersion.current) setSubmitting(false);
     }
@@ -500,7 +539,9 @@ export function App({ authenticatedSession, onSignOut, authError }: {
       setDeleteTarget(null);
       setMessage({ text: 'Resource deletion started. CloudFront cleanup may take several minutes. The deployment disappears only after cleanup succeeds.', error: false });
     } catch (error) {
-      if (version === sessionVersion.current) setMessage({ text: `Could not confirm cleanup: ${errorMessage(error)} Check the deployment list before trying again.`, error: true });
+      if (version === sessionVersion.current) setMessage({ text: recordAwsBlock(error)
+        ? 'Cleanup not started. Check AWS access before trying again.'
+        : `Could not confirm cleanup: ${errorMessage(error)} Check the deployment list before trying again.`, error: true });
     } finally {
       if (version === sessionVersion.current) setDeleting(null);
     }
@@ -606,7 +647,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
       </div>
       {authenticatedSession && <button type="button" onClick={onSignOut}>Sign out</button>}
     </header>
-    <p><a href={companyMarketplacePath}>Company Agents marketplace</a></p>
+    <p><a className="app-action-link" href={companyMarketplacePath}>Company Agents marketplace <span aria-hidden="true">&rarr;</span></a></p>
     {authError && <p className="error" role="alert">{authError}</p>}
     {launchId ? <section className="launch-report-page">
       <a className="launch-back" href="/"><span aria-hidden="true">&larr;</span> Back to deployments</a>
@@ -641,6 +682,14 @@ export function App({ authenticatedSession, onSignOut, authError }: {
           <span aria-hidden="true">+</span> New deployment
         </button>
       </div>
+      {canCheckAws && <div className="deployment-aws-status deployment-notice" aria-label="AWS access">
+        <div role="status">
+          <strong>{!awsReadiness ? 'Checking AWS access...' : awsReadiness.status === 'connected' ? 'AWS connected'
+            : awsReadiness.status === 'sign_in_required' ? 'AWS sign-in required' : 'Unable to verify AWS access'}</strong>
+          {awsReadiness && awsReadiness.status !== 'connected' && <p>{awsReadiness.message}</p>}
+        </div>
+        <button type="button" className="secondary" disabled={!awsReadiness} onClick={() => setAwsCheck(previous => previous + 1)}>Recheck AWS access</button>
+      </div>}
       <div className="deployment-view-switch" role="group" aria-label="Deployment view">
         <button type="button" aria-pressed={deploymentView === 'ui'} onClick={() => setDeploymentView('ui')}>UI view</button>
         <button type="button" aria-pressed={deploymentView === 'city'} onClick={() => setDeploymentView('city')}>City view</button>
@@ -679,10 +728,10 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         Manage or cancel subscription
       </button>}
       {billingLink && currentAccess && <p>
-        <a href={billingLink.url} rel="noreferrer">{billingLink.portal ? 'Continue to Stripe billing portal' : 'Continue to secure Stripe checkout'}</a>
+        <a className="app-action-link" href={billingLink.url} rel="noreferrer">{billingLink.portal ? 'Continue to Stripe billing portal' : 'Continue to secure Stripe checkout'}</a>
         {!billingLink.portal && ' Access unlocks only after Stripe confirms payment, not when you return from checkout.'}
       </p>}
-      {readOnlyPreview ? <p className="deployment-notice">Local read-only deployment preview is on. <a href="/feature-flags">Change deployment access</a></p>
+      {readOnlyPreview ? <p className="deployment-notice">Local read-only deployment preview is on. <a className="app-inline-link" href="/feature-flags">Change deployment access</a></p>
         : currentAccess?.role === 'viewer' && <p className="deployment-notice">Your role provides read-only deployment access.</p>}
       {deploymentAccessOverride.error && authenticatedSession && <p role="alert">{deploymentAccessOverride.error}</p>}
       {currentAccess?.canCreate && !creating && <button type="button" className="secondary" disabled={draftBusy} onClick={() => void draftAction('load')}>Load saved builder draft</button>}
@@ -774,7 +823,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         </div>}
         {usesProducts && <div className="storefront-fields">
           <label>Store name<input required maxLength={80} value={businessName} onChange={event => setBusinessName(event.target.value)} /></label>
-          <p>Create a one-time Payment Link for each product in <a href="https://dashboard.stripe.com/payment_links" target="_blank" rel="noreferrer">your Stripe account</a>,
+          <p>Create a one-time Payment Link for each product in <a className="app-inline-link" href="https://dashboard.stripe.com/payment_links" target="_blank" rel="noreferrer">your Stripe account</a>,
             then paste it below. Sales go to that Stripe account, not to Roolinx subscription billing.
             Match the displayed price to the link. Configure shipping, taxes, receipts and inventory limits in Stripe; fulfill orders and manage refunds there.
             Test links do not collect real money; use live links only when your seller account is ready.</p>
@@ -829,7 +878,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
           {draftPreview && <div className="launch-link-row">
             <label>Shareable preview URL<input readOnly value={draftPreview.url} onFocus={event => event.currentTarget.select()} /></label>
             <button type="button" className="secondary" disabled={draftBusy} onClick={() => void copyDraftPreview(draftPreview.url)}>Copy preview link</button>
-            <a href={draftPreview.url} target="_blank" rel="noreferrer">Open draft preview</a>
+            <a className="app-action-link" href={draftPreview.url} target="_blank" rel="noreferrer">Open draft preview</a>
             <small>Expires <time dateTime={draftPreview.expiresAt}>{new Date(draftPreview.expiresAt).toLocaleString()}</time></small>
           </div>}
           {authenticatedSession && <ClientReview key={`${authenticatedSession.actorId}:${reviewRevision}`} session={authenticatedSession} disabled={draftBusy || submitting} />}

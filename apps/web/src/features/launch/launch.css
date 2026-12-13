@@ -36,6 +36,7 @@
 .launch-countdown dd { margin: 0; font-size: clamp(1.75rem, 6vw, 4.5rem); font-variant-numeric: tabular-nums; line-height: 1; }
 .launch-signup { margin-top: clamp(24px, 4vw, 48px); }
 .launch-waitlist { margin-top: clamp(24px, 4vw, 48px); }
+.launch-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .launch-waitlist .launch-signup { margin-top: 12px; }
 .launch-waitlist-form { display: grid; gap: 14px; }
 .launch-waitlist-form label { display: grid; gap: 6px; }

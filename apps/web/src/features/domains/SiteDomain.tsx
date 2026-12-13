@@ -90,7 +90,7 @@ export function SiteDomain({ session, siteId }: { session: Session; siteId: stri
             'Recheck after DNS has propagated. The check verifies the certificate and homepage through the site’s CloudFront distribution.'}</p>
         </li>
       </ol>
-      {state.status === 'live' && !error && <a href={`https://${state.hostname}`} target="_blank" rel="noreferrer">Open custom domain</a>}
+      {state.status === 'live' && !error && <a className="app-action-link" href={`https://${state.hostname}`} target="_blank" rel="noreferrer">Open custom domain</a>}
       <button type="button" disabled={busy} onClick={() => void load(false)}>Check domain status</button>
       <details>
         <summary>Recover, change, or remove this domain</summary>

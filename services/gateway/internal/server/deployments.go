@@ -93,6 +93,7 @@ type deploymentWorker struct {
 	client                                   *http.Client
 	mu                                       sync.Mutex
 	execute                                  func(context.Context, string, io.Writer, ...string) ([]byte, error)
+	awsAccount                               func(context.Context, string) (string, error)
 }
 
 var regionPattern = regexp.MustCompile(`^[a-z]{2}(?:-[a-z]+)+-[0-9]+$`)
@@ -121,7 +122,7 @@ func newDeploymentWorker(coreURL, owner, root, terraform, account string) (*depl
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, errors.New("Terraform executable is unavailable")
 	}
-	w := &deploymentWorker{coreURL: coreURL, owner: owner, root: root, terraform: terraform, account: account,
+	w := &deploymentWorker{coreURL: coreURL, owner: owner, root: root, terraform: terraform, account: account, awsAccount: awsWorkerAccount,
 		client: &http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	w.execute = func(ctx context.Context, dir string, logFile io.Writer, args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, w.terraform, args...)
@@ -209,7 +210,12 @@ func (w *deploymentWorker) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		access.CanConnectDomain = w.customDomains && access.CanCreate && (access.Role == "platform_owner" || access.Role == "customer_admin")
 		access.CanEmailFeedback = w.feedbackReceipts != nil
 		access.CanUseCompanyAgents = access.CanCreate && w.companyAgents != nil
+		access.CanCheckAWS = access.canCheckAWS()
 		_ = json.NewEncoder(rw).Encode(access)
+		return
+	}
+	if r.URL.Path == awsReadinessPath {
+		w.serveAWSReadiness(rw, r, access)
 		return
 	}
 	if r.URL.Path == companyAgentsPath {
@@ -241,7 +247,7 @@ func (w *deploymentWorker) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 			rw.Header().Set("Allow", "DELETE")
 			jsonError(rw, 405, "method_not_allowed", "Use DELETE.")
 		} else {
-			w.delete(rw, id, access)
+			w.delete(rw, r.Context(), id, access)
 		}
 		return
 	}
@@ -343,6 +349,9 @@ func (w *deploymentWorker) create(rw http.ResponseWriter, r *http.Request, acces
 			w.releaseOperation()
 		}
 	}()
+	if !w.requireAWS(rw, r.Context(), request.Region) {
+		return
+	}
 	lock := filepath.Join(w.root, ".worker.lock")
 	f, err := os.OpenFile(lock, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if errors.Is(err, os.ErrExist) {
@@ -580,7 +589,7 @@ func readDeployment(dir, id string) (deployment, error) {
 	return d, nil
 }
 
-func (w *deploymentWorker) delete(rw http.ResponseWriter, id string, access deploymentAccess) {
+func (w *deploymentWorker) delete(rw http.ResponseWriter, ctx context.Context, id string, access deploymentAccess) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if err := w.acquireOperation(); err != nil {
@@ -616,6 +625,9 @@ func (w *deploymentWorker) delete(rw http.ResponseWriter, id string, access depl
 	}
 	if d.Status != "ready" && d.Status != "failed" && d.Status != "cleanup_failed" {
 		jsonError(rw, 409, "worker_busy", "Only completed deployments can be deleted. Interrupted jobs require operator recovery.")
+		return
+	}
+	if !w.requireAWS(rw, ctx, d.Region) {
 		return
 	}
 	lock := filepath.Join(w.root, ".worker.lock")

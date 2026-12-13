@@ -40,7 +40,7 @@ export function SampleSite() {
   return <main className="workspace has-page-builder">
     <header>
       <div>
-        <p><a href="/">Roolinx home</a></p>
+        <p><a className="app-action-link" href="/"><span aria-hidden="true">&larr;</span> Roolinx home</a></p>
         <h1>Try a sample site</h1>
       </div>
       <button className="primary" type="button" onClick={continueToAccount}>Continue with this design</button>
