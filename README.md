@@ -1268,7 +1268,11 @@ or the iOS and Android countdowns.
 
 CI checks that the web, Android, and iOS launch timestamps agree
 (`node scripts/check-launch-parity.mjs`), runs Android unit tests and a debug
-build, and builds iOS for the simulator without signing.
+build, and builds iOS for the simulator without signing. Android CI caches
+Gradle dependencies to reduce Maven Central requests; a runner without a cache
+still needs repository access. If the iOS job is cancelled before checkout
+because no macOS runner was assigned, rerun that job rather than changing the
+Xcode project.
 
 The signed-out landing page uses an original, articulated SVG mascot that
 tumbles as visitors scroll through a pinned deployment scene. Browsers without
