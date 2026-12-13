@@ -1269,8 +1269,9 @@ or the iOS and Android countdowns.
 CI checks that the web, Android, and iOS launch timestamps agree
 (`node scripts/check-launch-parity.mjs`), runs Android unit tests and a debug
 build, and builds iOS for the simulator without signing. Android CI caches
-Gradle dependencies to reduce Maven Central requests; a runner without a cache
-still needs repository access. If the iOS job is cancelled before checkout
+Gradle dependencies to reduce Maven Central requests and retries Maven Central
+HTTP 429 failures up to twice. Compilation and test failures are not retried.
+If the iOS job is cancelled before checkout
 because no macOS runner was assigned, rerun that job rather than changing the
 Xcode project.
 

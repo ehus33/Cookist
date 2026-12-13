@@ -69,7 +69,19 @@ jobs:
           checksum="$(curl --retry 3 -fsSL "$gradle_url.sha256")"
           printf '%s  %s\n' "$checksum" "$RUNNER_TEMP/gradle.zip" | sha256sum --check
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
-          "$RUNNER_TEMP/gradle-8.13/bin/gradle" --no-daemon --console=plain assembleDebug testDebugUnitTest
+          gradle="$RUNNER_TEMP/gradle-8.13/bin/gradle"
+          log="$RUNNER_TEMP/android-gradle.log"
+          for attempt in 1 2 3; do
+            if "$gradle" --no-daemon --console=plain assembleDebug testDebugUnitTest 2>&1 | tee "$log"; then
+              break
+            fi
+            if [[ "$attempt" -eq 3 ]] || ! grep -Eq 'Could not (GET|HEAD).*repo\.maven\.apache\.org/.*status code 429' "$log"; then
+              exit 1
+            fi
+            delay=$((attempt * 30))
+            echo "::warning::Maven Central rate-limited Gradle; retrying in ${delay}s"
+            sleep "$delay"
+          done
 
   ios:
     name: iOS simulator build
