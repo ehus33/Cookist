@@ -46,6 +46,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Cache Android Gradle dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: android-gradle-${{ runner.os }}-${{ runner.arch }}-8.13-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/**/gradle.properties') }}
+          restore-keys: |
+            android-gradle-${{ runner.os }}-${{ runner.arch }}-8.13-
       - name: Build debug APK and run unit tests
         shell: bash
         run: |
@@ -62,7 +69,19 @@ jobs:
           checksum="$(curl --retry 3 -fsSL "$gradle_url.sha256")"
           printf '%s  %s\n' "$checksum" "$RUNNER_TEMP/gradle.zip" | sha256sum --check
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
-          "$RUNNER_TEMP/gradle-8.13/bin/gradle" --no-daemon --console=plain assembleDebug testDebugUnitTest
+          gradle="$RUNNER_TEMP/gradle-8.13/bin/gradle"
+          log="$RUNNER_TEMP/android-gradle.log"
+          for attempt in 1 2 3; do
+            if "$gradle" --no-daemon --console=plain assembleDebug testDebugUnitTest 2>&1 | tee "$log"; then
+              break
+            fi
+            if [[ "$attempt" -eq 3 ]] || ! grep -Eq 'Could not (GET|HEAD).*repo\.maven\.apache\.org/.*status code 429' "$log"; then
+              exit 1
+            fi
+            delay=$((attempt * 30))
+            echo "::warning::Maven Central rate-limited Gradle; retrying in ${delay}s"
+            sleep "$delay"
+          done
 
   ios:
     name: iOS simulator build
