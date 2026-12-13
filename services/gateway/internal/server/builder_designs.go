@@ -467,6 +467,9 @@ func (w *deploymentWorker) startBuilderUpdate(rw http.ResponseWriter, r *http.Re
 		jsonError(rw, 400, "invalid_request", err.Error())
 		return
 	}
+	if !w.requireAWS(rw, r.Context(), d.Region) {
+		return
+	}
 	if err := w.acquireOperation(); err != nil {
 		w.operationError(rw, err)
 		return

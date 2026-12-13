@@ -66,8 +66,10 @@ function LaunchCountdown({ children, beforeLaunch }: LaunchGateProps) {
         </div>)}
       </dl>
       {beforeLaunch}
-      <p><a href={demoPath}>Try a sample site</a></p>
-      <p><a href={companyMarketplacePath}>Browse the Company Agents marketplace</a></p>
+      <div className="launch-links">
+        <a className="app-action-link" href={demoPath}>Try a sample site <span aria-hidden="true">&rarr;</span></a>
+        <a className="app-action-link" href={companyMarketplacePath}>Browse the Company Agents marketplace</a>
+      </div>
     </section>
     <LaunchArtwork />
   </main>;

@@ -73,7 +73,7 @@ export function PrelaunchWaitlist({ children }: { children: ReactNode }) {
         <label className="launch-waitlist-consent"><input name="consent" type="checkbox" value="yes" required />
           <span>I’m at least 13 years old and agree to receive a Roolinx launch email.</span>
         </label>
-        <p>To leave the waitlist, email <a href="mailto:hello@trymachi.com">hello@trymachi.com</a>.</p>
+        <p>To leave the waitlist, email <a className="app-inline-link" href="mailto:hello@trymachi.com">hello@trymachi.com</a>.</p>
         <button type="submit" className="auth-cta" disabled={pending}>{pending ? 'Joining...' : 'Join waitlist'}</button>
         {error && <p role="alert">{error}</p>}
       </form>

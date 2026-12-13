@@ -1,4 +1,11 @@
 :root {
+  --public-ink: #282823;
+  --public-muted: #59564d;
+  --public-rule: #dbd4c8;
+  --public-accent: #963a24;
+  --public-accent-hover: #792c1a;
+  --public-tint: #f0e7dc;
+  --public-display: Georgia, "Times New Roman", serif;
   font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
   color: #292b23;
   background: #f9f8f4;
@@ -73,6 +80,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .site-preview-note { color: #64675c; font-size: .875rem; line-height: 1.5; }
 .site-style-label { text-transform: capitalize; }
 .deployment-notice { padding: 12px; border-radius: 6px; background: #f7f4e9; color: #504b37; line-height: 1.5; }
+.deployment-aws-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-block: 16px; }
+.deployment-aws-status [role="status"] { flex: 1 1 16rem; }
+.deployment-aws-status p { margin: 4px 0 0; }
 .publish-checklist { display: grid; gap: 8px; padding: 16px; border-radius: 8px; background: #f7f4e9; color: #504b37; line-height: 1.5; }
 .publish-checklist h4, .publish-checklist p, .publish-checklist ul { margin: 0; }
 .publish-checklist ul { display: grid; gap: 6px; padding-inline-start: 22px; overflow-wrap: anywhere; }
@@ -90,8 +100,24 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .signup-form fieldset { display: grid; gap: 16px; margin: 0; padding: 0; border: 0; }
 .signup-form label { display: grid; gap: 6px; font-weight: 600; }
 .signup-form input { width: 100%; padding: 10px; font: inherit; border: 1px solid #6b588f; border-radius: 6px; }
-.legal-footer nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 24px; padding: 16px 32px 32px; }
-.legal-footer nav button { padding: 4px; border: 0; background: transparent; color: #70311f; text-decoration: underline; }
+.legal-footer nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 16px 32px 32px; }
+.legal-footer nav button {
+  min-height: 44px; padding: 6px 12px; border: 0; border-radius: 4px;
+  background: transparent; color: var(--public-muted); font-size: .875rem; font-weight: 600;
+}
+.legal-footer nav button:hover { background: var(--public-tint); color: var(--public-ink); }
+.app-action-link {
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 44px; padding: 6px 12px; border: 1px solid var(--public-rule); border-radius: 4px;
+  color: var(--public-ink); font-size: .875rem; font-weight: 650; text-decoration: none;
+}
+.app-action-link:hover { background: var(--public-tint); border-color: var(--public-accent); }
+.app-inline-link {
+  border-radius: 3px; background: var(--public-tint); color: var(--public-accent);
+  font-weight: 650; text-decoration: none; overflow-wrap: anywhere;
+}
+.app-inline-link:hover { background: #e8d9ca; color: var(--public-accent-hover); }
+:is(.app-action-link, .app-inline-link):focus-visible { outline: 2px solid var(--public-accent); outline-offset: 3px; }
 .legal-dialog {
   width: min(660px, calc(100% - 32px)); max-height: min(760px, calc(100dvh - 32px)); padding: 0;
   border: 0; border-radius: 12px; color: inherit; background: white; box-shadow: 0 16px 48px #292b2333;

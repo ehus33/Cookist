@@ -44,7 +44,7 @@ export function Landing({ error, onSignIn, onSignUp }: {
         <img src="/roolinx-mascot.svg" width={44} height={44} alt="Roolinx catgirl mascot" />
         <strong>Roolinx</strong><span>By Machi</span>
       </div>
-      <a href={companyMarketplacePath}>Company Agents <span aria-hidden="true">&#8599;</span></a>
+      <a className="app-action-link" href={companyMarketplacePath}>Company Agents <span aria-hidden="true">&rarr;</span></a>
     </header>
     <div className="landing-hero">
       <section className="landing-copy" aria-labelledby="landing-title">
@@ -53,10 +53,10 @@ export function Landing({ error, onSignIn, onSignUp }: {
         <p className="landing-lede">Configure, launch, and manage deployments in your AWS account from one workspace.</p>
         {error && <p className="landing-error" role="alert">{error}</p>}
         <div className="landing-actions">
-          <a className="landing-primary" href={demoPath}>Try a sample site <span aria-hidden="true">&#8599;</span></a>
-          {onSignUp && <button className="landing-secondary" type="button" onClick={onSignUp}>Create an account <span aria-hidden="true">&#8599;</span></button>}
+          <a className="landing-primary" href={demoPath}>Try a sample site <span aria-hidden="true">&rarr;</span></a>
+          {onSignUp && <button className="landing-secondary" type="button" onClick={onSignUp}>Create an account</button>}
           <button className="landing-secondary" type="button" onClick={onSignIn}>
-            {onSignUp ? 'Sign in' : 'Sign in or sign up'} <span aria-hidden="true">&rarr;</span>
+            {onSignUp ? 'Sign in' : 'Sign in or sign up'}
           </button>
         </div>
         <a className="landing-explore" href="#deployment-path">Explore the workflow <span aria-hidden="true">&darr;</span></a>
@@ -64,17 +64,12 @@ export function Landing({ error, onSignIn, onSignUp }: {
       <div className="landing-diagram-track" id="deployment-path">
         <section className="landing-diagram" aria-labelledby="workflow-title">
           <header className="landing-diagram-header">
-            <div>
-              <p className="landing-kicker">Fig. 01 / Deployment stack</p>
-              <h2 id="workflow-title">Three steps. One workspace.</h2>
-            </div>
-            <p className="landing-view-label">
-              Exploded view <span aria-hidden="true">&darr; Scroll to separate</span>
-            </p>
+            <span aria-hidden="true">Fig. 01</span>
+            <h2 id="workflow-title">Deployment stack</h2>
           </header>
           <DeploymentStack stage={stage} />
           <div className="landing-stage-controls" role="group" aria-label="Deployment stages">
-            {stages.map(({ title, layer }, index) => <button key={title} className={`landing-layer--${layer}`} type="button"
+            {stages.map(({ title }, index) => <button key={title} type="button"
               aria-pressed={stage === index} aria-controls="deployment-stage" onClick={() => setStage(index)}>
               <span aria-hidden="true">0{index + 1}</span> {title}
             </button>)}
@@ -88,12 +83,11 @@ export function Landing({ error, onSignIn, onSignUp }: {
     </div>
     <div className="landing-outro">
       <div>
-        <p className="landing-kicker">Next / Your workspace</p>
         <h2>From first draft to live site.</h2>
       </div>
       <div className="landing-actions">
-        <button className="landing-primary" type="button" onClick={onSignUp ?? onSignIn}>
-          {onSignUp ? 'Get started' : 'Open the sign-in page'} <span aria-hidden="true">&#8599;</span>
+        <button className="landing-secondary" type="button" onClick={onSignUp ?? onSignIn}>
+          {onSignUp ? 'Get started' : 'Open the sign-in page'} <span aria-hidden="true">&rarr;</span>
         </button>
       </div>
     </div>

@@ -54,7 +54,7 @@ function PrivacyPolicy() {
     <h3>Sharing and external services</h3>
     <p>Roolinx uses AWS for authentication and hosting and Stripe for subscription payments. If you include an externally hosted image, visitors' browsers request it directly from the image host. Links to external services are subject to those services' privacy practices.</p>
     <h3>Children and privacy requests</h3>
-    <p>Roolinx is not intended for children under 13. To report an account belonging to a child or to request access, correction, or deletion of your information, contact <a href="mailto:hello@trymachi.com">hello@trymachi.com</a>.</p>
+    <p>Roolinx is not intended for children under 13. To report an account belonging to a child or to request access, correction, or deletion of your information, contact <a className="app-inline-link" href="mailto:hello@trymachi.com">hello@trymachi.com</a>.</p>
   </>;
 }
 
@@ -67,6 +67,6 @@ function TermsOfService() {
     <p>Stripe Checkout displays the price and billing interval before payment. Organization administrators can open Stripe from <strong>Manage or cancel subscription</strong>. For a per-site subscription, use <strong>Manage or cancel this site's subscription</strong> under the site's billing account. Stripe displays when cancellation takes effect.</p>
     <p>Deleting a deployment does not cancel its subscription. Cancel it separately in the billing portal. Canceling a subscription does not delete AWS resources.</p>
     <h3>Contact</h3>
-    <p>For questions, billing help, or rights complaints, email <a href="mailto:hello@trymachi.com">hello@trymachi.com</a>.</p>
+    <p>For questions, billing help, or rights complaints, email <a className="app-inline-link" href="mailto:hello@trymachi.com">hello@trymachi.com</a>.</p>
   </>;
 }

@@ -1,5 +1,13 @@
 # @cookist/web
 
+## 1.22.1
+
+### Patch Changes
+
+- Polish the landing page and Company Agents marketplace, and style navigation and inline links consistently across the app.
+
+  Show AWS access status before publishing or deleting deployments, with recheck and reconnection guidance when the deployment worker's credentials expire.
+
 ## 1.22.0
 
 ### Minor Changes

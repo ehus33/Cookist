@@ -74,6 +74,6 @@ export function DevFeatureFlags({ launchGateDefault }: { launchGateDefault: bool
       <p>Read-only preview hides management actions. Regular access uses your actual account permissions. This setting does not grant or revoke server permissions.</p>
       {deployment.error && <p role="alert">{deployment.error}</p>}
     </>}
-    <a href="/">Back to app</a>
+    <a className="app-action-link" href="/"><span aria-hidden="true">&larr;</span> Back to app</a>
   </main>;
 }

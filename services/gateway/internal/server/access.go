@@ -47,6 +47,7 @@ type deploymentAccess struct {
 	CanConnectDomain    bool   `json:"canConnectDomain,omitempty"`
 	CanEmailFeedback    bool   `json:"canEmailFeedback,omitempty"`
 	CanUseCompanyAgents bool   `json:"canUseCompanyAgents,omitempty"`
+	CanCheckAWS         bool   `json:"canCheckAws,omitempty"`
 	BillingModel        string `json:"billingModel,omitempty"`
 }
 

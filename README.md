@@ -982,7 +982,14 @@ Create a separate AWS profile with `role_arn` set to the new worker role and
 `source_profile` set to the bootstrap SSO profile. Set `AWS_PROFILE` in local
 `.env` to that **worker** profile, not the administrator profile. Its short-lived
 role credentials refresh through your SSO session; renew the SSO login before
-deploying if the session expires. This is only for a trusted developer's local
+deploying if the session expires. The **Deployments** page checks the worker's
+AWS identity independently of Roolinx sign-in. If it shows **AWS sign-in required**,
+run `aws sso login --profile <your SSO profile>` on the worker machine using
+the source profile, then use **Recheck AWS access**. The worker rechecks its AWS
+identity and account before initial publish, builder updates and restores, and
+cleanup (including retries). This check verifies identity, not every Terraform
+permission. It does not block drafts or viewing deployment history. This is only
+for a trusted developer's local
 machine: the same OS account still owns the source SSO profile. A hosted worker
 must instead use a dedicated credential-bearing identity without access to an
 administrator's profile or cache.
