@@ -162,7 +162,7 @@ func newGateway(coreURL, webDist string, origins []string, deployments *deployme
 				}
 				return
 			}
-			if r.URL.Path == workspaceFeedbackPath || r.URL.Path == "/api/builder-draft" || r.URL.Path == draftPreviewRoute || r.URL.Path == "/api/deployment-access" || r.URL.Path == "/api/deployments" || strings.HasPrefix(r.URL.Path, "/api/deployments/") {
+			if r.URL.Path == workspaceFeedbackPath || r.URL.Path == "/api/builder-draft" || r.URL.Path == draftPreviewRoute || r.URL.Path == companyAgentsPath || r.URL.Path == "/api/deployment-access" || r.URL.Path == "/api/deployments" || strings.HasPrefix(r.URL.Path, "/api/deployments/") {
 				if deployments == nil {
 					jsonError(w, 503, "deployments_disabled", "Deployments are not configured on this server.")
 				} else {
@@ -307,6 +307,23 @@ func Run() {
 		}
 	default:
 		log.Fatal("COOKIST_DEPLOYMENTS_ENABLED must be true or false")
+	}
+	models := [3]string{
+		strings.TrimSpace(os.Getenv("COOKIST_COMPANY_STRATEGY_MODEL")),
+		strings.TrimSpace(os.Getenv("COOKIST_COMPANY_LAUNCH_MODEL")),
+		strings.TrimSpace(os.Getenv("COOKIST_COMPANY_WEBSITE_MODEL")),
+	}
+	if models != [3]string{} {
+		if deployments == nil || !localAccess {
+			log.Fatal("company agents require the deployment worker in loopback-only local access mode")
+		}
+		for _, model := range models {
+			lower := strings.ToLower(model)
+			if model == "" || strings.ContainsAny(model, " \t\r\n") || strings.HasSuffix(lower, ":cloud") || strings.HasSuffix(lower, "-cloud") {
+				log.Fatal("company agents require a local Ollama model name for each role")
+			}
+		}
+		deployments.companyAgents = newCompanyAgents("http://127.0.0.1:11434/api/chat", models)
 	}
 	switch env("COOKIST_CUSTOM_DOMAINS_ENABLED", "false") {
 	case "false":

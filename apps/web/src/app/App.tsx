@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { api, errorMessage } from '../shared/api';
 import type { Session } from '../shared/types';
 import { SiteEditor } from '../features/builder/SiteEditor';
+import { CompanyAgents } from '../features/builder/CompanyAgents';
 import { LaunchWorkspace } from '../features/builder/LaunchWorkspace';
 import { PublishHistory } from '../features/builder/PublishHistory';
 import { WorkspaceFeedback } from '../features/feedback/WorkspaceFeedback';
@@ -68,7 +69,7 @@ function isBuilderDesign(value: unknown): value is BuilderDesign {
     && (design.draftProducts === undefined || (Array.isArray(design.draftProducts) && design.draftProducts.every(product =>
       product && typeof product === 'object' && ['name', 'description', 'price', 'paymentLink'].every(key => typeof product[key] === 'string'))));
 }
-type DeploymentAccess = { role: string; subscribed: boolean; paymentRequired: boolean; canList: boolean; canCreate: boolean; canDelete: boolean; canCheckout?: boolean; canManageBilling?: boolean; canConnectDomain?: boolean; canEmailFeedback?: boolean; billingModel?: 'site-features' };
+type DeploymentAccess = { role: string; subscribed: boolean; paymentRequired: boolean; canList: boolean; canCreate: boolean; canDelete: boolean; canCheckout?: boolean; canManageBilling?: boolean; canConnectDomain?: boolean; canEmailFeedback?: boolean; canUseCompanyAgents?: boolean; billingModel?: 'site-features' };
 
 function isDeploymentAccess(value: unknown): value is DeploymentAccess {
   if (!value || typeof value !== 'object') return false;
@@ -82,6 +83,7 @@ function isDeploymentAccess(value: unknown): value is DeploymentAccess {
     && (access.canManageBilling === undefined || typeof access.canManageBilling === 'boolean')
     && (access.canConnectDomain === undefined || typeof access.canConnectDomain === 'boolean')
     && (access.canEmailFeedback === undefined || typeof access.canEmailFeedback === 'boolean')
+    && (access.canUseCompanyAgents === undefined || typeof access.canUseCompanyAgents === 'boolean')
     && (access.billingModel === undefined || access.billingModel === 'site-features');
 }
 
@@ -667,6 +669,19 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         <p>Choose a business listing, or sell products with a Stripe-powered storefront.</p>
       </div>}
       {!creating && message && !(cityDeleteTarget && message.error) && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
+      {authenticatedSession && currentAccess?.canCreate && currentAccess.canUseCompanyAgents &&
+        <CompanyAgents key={`company-agents:${authenticatedSession.actorId}`} session={authenticatedSession} canApply={!creating && !draftBusy} isDraft={isBuilderDesign}
+          onApply={draft => {
+            try {
+              loadDesign(draft);
+              setEditingId(null);
+              setSelectedCityDeployment(null);
+              setDraftPreview(null);
+              setMessage({ text: 'AI draft opened. Review it and save a draft if you want to keep your edits.', error: false });
+            } catch (error) {
+              setMessage({ text: errorMessage(error), error: true });
+            }
+          }} />}
       {creating && (!authenticatedSession || currentAccess?.canCreate) && <form className="deployment-form" onSubmit={event => void deploy(event)}>
         <h3>{editingId ? 'Edit existing site' : 'Create a Terraform deployment'}</h3>
         <label>Deployment name<input required maxLength={80} value={name} onChange={event => setName(event.target.value)} /></label>

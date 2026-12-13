@@ -165,6 +165,33 @@ func stripeRedirect(raw, host string) (string, error) {
 	return raw, nil
 }
 
+func (b *stripeBilling) previousCheckout(ctx context.Context, record *tenantBilling) (*stripe.CheckoutSession, error) {
+	params := &stripe.CheckoutSessionRetrieveParams{}
+	params.AddExpand("subscription")
+	session, err := b.client.V1CheckoutSessions.Retrieve(ctx, record.CheckoutID, params)
+	if err != nil {
+		return nil, err
+	}
+	if session.ID != record.CheckoutID || session.Customer == nil || session.Customer.ID != record.CustomerID || session.Livemode != b.live {
+		return nil, errors.New("unexpected checkout identity")
+	}
+	switch session.Status {
+	case stripe.CheckoutSessionStatusOpen:
+		return session, nil
+	case stripe.CheckoutSessionStatusExpired:
+		return nil, nil
+	case stripe.CheckoutSessionStatusComplete:
+		if sub := session.Subscription; sub != nil && sub.ID != "" && sub.Customer != nil &&
+			sub.Customer.ID == record.CustomerID && sub.Livemode == b.live &&
+			(sub.Status == stripe.SubscriptionStatusCanceled || sub.Status == stripe.SubscriptionStatusIncompleteExpired) {
+			return nil, nil
+		}
+		return nil, &deploymentError{409, "checkout_pending", "Stripe reports that checkout was completed. Check your billing portal before trying to pay again."}
+	default:
+		return nil, errors.New("unexpected checkout status")
+	}
+}
+
 func (b *stripeBilling) checkout(ctx context.Context, tenant string) (string, error) {
 	unlock, err := b.lock(tenant)
 	if err != nil {
@@ -204,11 +231,11 @@ func (b *stripeBilling) checkout(ctx context.Context, tenant string) (string, er
 		return "", &deploymentError{409, "already_subscribed", "Your organization already has a subscription. Use Manage billing."}
 	}
 	if record.CheckoutID != "" {
-		session, err := b.client.V1CheckoutSessions.Retrieve(ctx, record.CheckoutID, nil)
+		session, err := b.previousCheckout(ctx, &record)
 		if err != nil {
 			return "", err
 		}
-		if session.Status == stripe.CheckoutSessionStatusOpen {
+		if session != nil {
 			if record.CheckoutPrice != b.price {
 				return "", &deploymentError{409, "checkout_price_changed", "An older checkout is still open. Ask the operator to expire it before starting checkout for the new price."}
 			}

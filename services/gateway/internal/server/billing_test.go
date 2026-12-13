@@ -15,11 +15,13 @@ import (
 )
 
 type stripeFixture struct {
-	mu              sync.Mutex
-	subscriptions   []any
-	checkouts       int
-	creationKey     string
-	checkoutFailure bool
+	mu                         sync.Mutex
+	subscriptions              []any
+	checkouts                  int
+	creationKey                string
+	checkoutFailure            bool
+	checkoutStatus             string
+	checkoutSubscriptionStatus string
 }
 
 func billingWorker(t *testing.T) (*deploymentWorker, *stripeFixture) {
@@ -29,7 +31,7 @@ func billingWorker(t *testing.T) (*deploymentWorker, *stripeFixture) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixture := &stripeFixture{subscriptions: []any{}}
+	fixture := &stripeFixture{subscriptions: []any{}, checkoutStatus: "open"}
 	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		fixture.mu.Lock()
 		defer fixture.mu.Unlock()
@@ -71,7 +73,12 @@ func billingWorker(t *testing.T) (*deploymentWorker, *stripeFixture) {
 			}
 			_, _ = rw.Write([]byte(`{"id":"cs_test","status":"open","url":"https://checkout.stripe.com/c/pay/test","livemode":false}`))
 		case "GET /v1/checkout/sessions/cs_test":
-			_, _ = rw.Write([]byte(`{"id":"cs_test","status":"open","url":"https://checkout.stripe.com/c/pay/test","livemode":false}`))
+			response := map[string]any{"id": "cs_test", "customer": "cus_alpha", "status": fixture.checkoutStatus,
+				"url": "https://checkout.stripe.com/c/pay/test", "livemode": false}
+			if fixture.checkoutSubscriptionStatus != "" {
+				response["subscription"] = map[string]any{"id": "sub_test", "customer": "cus_alpha", "status": fixture.checkoutSubscriptionStatus}
+			}
+			_ = json.NewEncoder(rw).Encode(response)
 		case "POST /v1/billing_portal/sessions":
 			if r.Form.Get("customer") != "cus_alpha" || r.Form.Get("return_url") != "https://cookist.example/" {
 				t.Error("portal opened for the wrong customer or return origin")
@@ -137,6 +144,36 @@ func paidSubscription(status, price string, invoicePaid bool, expires int64) any
 	}
 }
 
+func TestStripeCheckoutWaitsForCompletedSessionReconciliation(t *testing.T) {
+	w, fixture := billingWorker(t)
+	if rec := billingRequest(w, "checkout", "admin", ""); rec.Code != 200 {
+		t.Fatalf("initial checkout: %d %s", rec.Code, rec.Body)
+	}
+	fixture.mu.Lock()
+	fixture.checkoutStatus = "complete"
+	fixture.mu.Unlock()
+	for i := 0; i < 2; i++ {
+		rec := billingRequest(w, "checkout", "admin", "")
+		if rec.Code != 409 || !strings.Contains(rec.Body.String(), `"checkout_pending"`) {
+			t.Fatalf("unreconciled checkout retry: %d %s", rec.Code, rec.Body)
+		}
+	}
+	fixture.mu.Lock()
+	count, key := fixture.checkouts, fixture.creationKey
+	fixture.checkoutSubscriptionStatus = "canceled"
+	fixture.mu.Unlock()
+	if count != 1 {
+		t.Fatalf("completed checkout was duplicated: %d sessions", count)
+	}
+	if rec := billingRequest(w, "checkout", "admin", ""); rec.Code != 200 {
+		t.Fatalf("checkout after confirmed cancellation: %d %s", rec.Code, rec.Body)
+	}
+	fixture.mu.Lock()
+	defer fixture.mu.Unlock()
+	if fixture.checkouts != 2 || fixture.creationKey == key {
+		t.Fatal("confirmed cancellation did not allow a fresh checkout attempt")
+	}
+}
 func TestStripeCheckoutUsesTrustedAttributesAndDoesNotGrantAccess(t *testing.T) {
 	w, fixture := billingWorker(t)
 	// Static grants must not override Stripe billing when it is enabled.

@@ -33,20 +33,21 @@ type accessPolicy struct {
 }
 
 type deploymentAccess struct {
-	ActorID          string `json:"-"`
-	TenantID         string `json:"tenantId,omitempty"`
-	Role             string `json:"role"`
-	Subscribed       bool   `json:"subscribed"`
-	Limit            int    `json:"deploymentLimit"`
-	CanList          bool   `json:"canList"`
-	CanCreate        bool   `json:"canCreate"`
-	CanDelete        bool   `json:"canDelete"`
-	PaymentRequired  bool   `json:"paymentRequired"`
-	CanCheckout      bool   `json:"canCheckout"`
-	CanManageBilling bool   `json:"canManageBilling"`
-	CanConnectDomain bool   `json:"canConnectDomain,omitempty"`
-	CanEmailFeedback bool   `json:"canEmailFeedback,omitempty"`
-	BillingModel     string `json:"billingModel,omitempty"`
+	ActorID             string `json:"-"`
+	TenantID            string `json:"tenantId,omitempty"`
+	Role                string `json:"role"`
+	Subscribed          bool   `json:"subscribed"`
+	Limit               int    `json:"deploymentLimit"`
+	CanList             bool   `json:"canList"`
+	CanCreate           bool   `json:"canCreate"`
+	CanDelete           bool   `json:"canDelete"`
+	PaymentRequired     bool   `json:"paymentRequired"`
+	CanCheckout         bool   `json:"canCheckout"`
+	CanManageBilling    bool   `json:"canManageBilling"`
+	CanConnectDomain    bool   `json:"canConnectDomain,omitempty"`
+	CanEmailFeedback    bool   `json:"canEmailFeedback,omitempty"`
+	CanUseCompanyAgents bool   `json:"canUseCompanyAgents,omitempty"`
+	BillingModel        string `json:"billingModel,omitempty"`
 }
 
 var tenantPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)

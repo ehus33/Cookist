@@ -17,7 +17,7 @@ import (
 	stripe "github.com/stripe/stripe-go/v87"
 )
 
-func featureFixture(t *testing.T) (*deploymentWorker, *bool) {
+func featureFixture(t *testing.T, checkoutStatus ...string) (*deploymentWorker, *bool) {
 	t.Helper()
 	w, _ := testWorker(t)
 	b, err := newStripeBilling(filepath.Join(w.root, ".billing"), "https://trymachi.com", "price_legacy", "sk_test_fixture", "whsec_fixture", "test")
@@ -62,7 +62,11 @@ func featureFixture(t *testing.T) (*deploymentWorker, *bool) {
 			}
 			reply(map[string]any{"id": "cs_feature", "customer": "cus_feature", "livemode": false, "status": "open", "url": "https://checkout.stripe.com/c/pay/fixture"})
 		case r.Method == "GET" && r.URL.Path == "/v1/checkout/sessions/cs_feature":
-			reply(map[string]any{"id": "cs_feature", "customer": "cus_feature", "livemode": false, "status": "open", "url": "https://checkout.stripe.com/c/pay/fixture"})
+			status := "open"
+			if len(checkoutStatus) != 0 {
+				status = checkoutStatus[0]
+			}
+			reply(map[string]any{"id": "cs_feature", "customer": "cus_feature", "livemode": false, "status": status, "url": "https://checkout.stripe.com/c/pay/fixture"})
 		case r.Method == "POST" && r.URL.Path == "/v1/billing_portal/sessions":
 			reply(map[string]any{"id": "bps_fixture", "url": "https://billing.stripe.com/p/session/fixture"})
 		default:
@@ -84,10 +88,24 @@ func featureRequest(w *deploymentWorker, method, body string) *httptest.Response
 	return rec
 }
 
+func TestFeatureCheckoutBlocksRetryAfterCompletionWithoutSubscription(t *testing.T) {
+	w, _ := featureFixture(t, "complete")
+	if rec := featureRequest(w, "POST", `{"contact":true}`); rec.Code != 400 {
+		t.Fatalf("checkout accepted a request without a stable site ID: %d %s", rec.Code, rec.Body)
+	}
+	body := `{"siteId":"` + strings.Repeat("a", 32) + `","contact":true}`
+	if rec := featureRequest(w, "POST", body); rec.Code != 200 {
+		t.Fatalf("initial checkout: %d %s", rec.Code, rec.Body)
+	}
+	if rec := featureRequest(w, "POST", body); rec.Code != 409 || !strings.Contains(rec.Body.String(), `"checkout_pending"`) {
+		t.Fatalf("unreconciled site checkout retry: %d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestFeatureCheckoutPaidSiteIsolationAndRecovery(t *testing.T) {
 	t.Setenv("COOKIST_TEST_TERRAFORM_HELPER", "1")
 	w, paid := featureFixture(t)
-	rec := featureRequest(w, "POST", `{"contact":true,"waitlist":true,"catalog":true}`)
+	rec := featureRequest(w, "POST", `{"siteId":"`+strings.Repeat("a", 32)+`","contact":true,"waitlist":true,"catalog":true}`)
 	if rec.Code != 200 {
 		t.Fatalf("checkout: %d %s", rec.Code, rec.Body)
 	}
@@ -125,7 +143,7 @@ func TestFeatureCheckoutPaidSiteIsolationAndRecovery(t *testing.T) {
 	if err := w.requireSiteFeatures(context.Background(), deploymentAccess{TenantID: "tenant-b", Role: "customer_admin"}, result.SiteID, req); err == nil {
 		t.Fatal("paid site shared across tenants")
 	}
-	if err := w.requireSiteFeatures(context.Background(), access, strings.Repeat("a", 32), req); err == nil {
+	if err := w.requireSiteFeatures(context.Background(), access, strings.Repeat("b", 32), req); err == nil {
 		t.Fatal("paid features shared across sites")
 	}
 	// The same refresh used by webhooks must revoke a previously paid record.
@@ -145,7 +163,7 @@ func TestFeatureCheckoutPaidSiteIsolationAndRecovery(t *testing.T) {
 
 func TestFeatureBasicHostingDoesNotUnlockAddons(t *testing.T) {
 	w, paid := featureFixture(t)
-	rec := featureRequest(w, "POST", `{}`)
+	rec := featureRequest(w, "POST", `{"siteId":"`+strings.Repeat("a", 32)+`"}`)
 	var result struct {
 		SiteID string `json:"siteId"`
 	}
