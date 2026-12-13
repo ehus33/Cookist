@@ -1,14 +1,83 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { SampleSite } from '../features/builder/SampleSite';
+import { demoDraftKey, demoHandoffKey, siteStarters } from '../features/builder/siteStarters';
 import * as apiModule from '../shared/api';
 
 const session = { token: 'test-token', actorId: 'owner' };
 const ownerAccess = { role: 'platform_owner', subscribed: true, paymentRequired: false, canList: true, canCreate: true, canDelete: true };
+beforeEach(() => {
+  const entries = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => entries.get(key) ?? null,
+    setItem: (key: string, value: string) => entries.set(key, value),
+  });
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  window.sessionStorage.removeItem(demoHandoffKey);
   window.history.replaceState(null, '', '/');
+});
+
+it('keeps edits to the public sample in the browser and restores them in a new private draft', async () => {
+  const demo = render(<SampleSite />);
+  fireEvent.click(screen.getByRole('button', { name: 'Contractor' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit element 1' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Element text' }), { target: { value: 'Harbor Repairs' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Phone preview' }));
+  expect(screen.getByRole('button', { name: 'Phone preview' })).toHaveAttribute('aria-pressed', 'true');
+  demo.unmount();
+  render(<SampleSite />);
+  expect(screen.getByRole('heading', { name: 'Harbor Repairs' })).toBeVisible();
+  cleanup();
+
+  window.sessionStorage.setItem(demoHandoffKey, window.localStorage.getItem(demoDraftKey)!);
+  const api = vi.spyOn(apiModule, 'api').mockImplementation(async (path, _session, options) => {
+    if (path === '/api/deployment-access') return { ...ownerAccess, billingModel: 'site-features', role: 'customer_admin' };
+    if (path === '/api/deployments' && !options?.method) return [];
+    if (path === '/api/billing/site' && !options?.method) return [];
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  render(<App authenticatedSession={session} />);
+  expect(await screen.findByRole('heading', { name: 'Harbor Repairs' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Request a quote' })).toBeVisible();
+  expect(screen.getByText(/\$14\/month per site/)).toBeVisible();
+  expect(screen.getByText(/AWS bills separately/)).toBeVisible();
+  expect(window.sessionStorage.getItem(demoHandoffKey)).toBeNull();
+  expect(api.mock.calls.every(([, , options]) => !options?.method || options.method === 'GET')).toBe(true);
+});
+
+it('opens an imported handoff as a separate draft and requests feedback only for the opted-in link', async () => {
+  const route = '/api/builder-draft/preview';
+  const url = `https://roolinx.example/preview/${'a'.repeat(64)}/${'b'.repeat(64)}`;
+  const api = vi.spyOn(apiModule, 'api').mockImplementation(async (path, _session, options) => {
+    if (path === '/api/deployment-access') return ownerAccess;
+    if (path === '/api/deployments' && !options?.method) return [];
+    if (path === `${route}?review=1` && options?.method === 'PUT') return { url, expiresAt: '2027-01-03T00:00:00Z' };
+    if (path === route && !options?.method) return { comments: ['Menu looks ready'], approved: true };
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  render(<App authenticatedSession={session} />);
+  fireEvent.click(await screen.findByText('Start from an industry starter or editable copy'));
+  const file = new File([], 'site.json', { type: 'application/json' });
+  Object.defineProperty(file, 'text', { value: async () => JSON.stringify({
+    ...siteStarters[0].design, billingSiteId: 'a'.repeat(32), draftDeploymentId: 'b'.repeat(32),
+  }) });
+  fireEvent.change(screen.getByLabelText('Import editable copy'), { target: { files: [file] } });
+  expect(await screen.findByRole('heading', { name: 'Create a Terraform deployment' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Sample menu' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Create client review link' }));
+  expect(await screen.findByRole('link', { name: 'Open draft preview' })).toHaveAttribute('href', url);
+  const request = api.mock.calls.find(([path]) => path === `${route}?review=1`);
+  expect(request?.[2]?.body).not.toHaveProperty('billingSiteId');
+  expect(request?.[2]?.body).not.toHaveProperty('draftDeploymentId');
+  expect(api.mock.calls.some(([path]) => path === route)).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Check client feedback' }));
+  expect(await screen.findByText('Menu looks ready')).toBeVisible();
+  expect(screen.getByText('This snapshot was approved by a link holder.')).toBeVisible();
 });
 
 it('reviews an AI launch plan and opens an editable draft without publishing', async () => {
@@ -128,10 +197,11 @@ it('guides ready deployments through public verification, a test lead, and campa
   const path = `/deployments/${id}/launch`;
   const check = `/api/deployments/${id}/publish-check`;
   const api = vi.spyOn(apiModule, 'api').mockImplementation(async (request, _session, options) => {
-    if (request === '/api/deployment-access') return ownerAccess;
+    if (request === '/api/deployment-access') return { ...ownerAccess, canConnectDomain: true };
     if (request === '/api/deployments') return [{ id, name: 'Startup', region: 'us-west-2', status: 'ready', hasLeads: true, url: 'https://startup.cloudfront.net' }];
     if (request.endsWith('/analytics')) return { today: '2026-12-07', days: {} };
     if (request === check) return options?.method === 'POST' ? { tested: true } : { hasForm: true };
+    if (request === `/api/deployments/${id}/domain`) return { status: 'not_configured' };
     throw new Error(`Unexpected request: ${request}`);
   });
   const list = render(<App authenticatedSession={session} />);
@@ -149,6 +219,9 @@ it('guides ready deployments through public verification, a test lead, and campa
   expect(guide.getByRole('link', { name: 'Go to Campaign links' })).toHaveAttribute('href', '#campaign-links');
   expect(screen.getByRole('button', { name: 'Copy campaign link' })).toBeEnabled();
   expect(api).toHaveBeenCalledWith(check, session, { method: 'POST' });
+  const domainSetup = within(screen.getByRole('region', { name: 'Connect a domain' }));
+  fireEvent.click(domainSetup.getByRole('button', { name: 'Manage custom domain' }));
+  expect(await domainSetup.findByRole('textbox', { name: 'Domain you already own' })).toBeVisible();
 });
 
 it('shows publish changes and requires confirmation before restoring an older version', async () => {

@@ -4,6 +4,7 @@ import { api, errorMessage } from '../shared/api';
 import type { Session } from '../shared/types';
 import { SiteEditor } from '../features/builder/SiteEditor';
 import { CompanyAgents } from '../features/builder/CompanyAgents';
+import { ClientReview } from '../features/builder/ClientReview';
 import { companyMarketplacePath } from '../features/builder/companyPackages';
 import { LaunchWorkspace } from '../features/builder/LaunchWorkspace';
 import { PublishHistory } from '../features/builder/PublishHistory';
@@ -12,6 +13,7 @@ import { isPaymentLink, PublishChecklist } from '../features/builder/PublishChec
 import { deploymentLaunchPath, launchDeploymentId } from '../shared/launchRoute';
 import { blockError, isPageBlock } from '../features/builder/pageBlocks';
 import type { PageBlock } from '../features/builder/pageBlocks';
+import { demoHandoffKey, isSiteStyle, readPortableDesign, siteStarters, type PortableDesign, type SiteStyle } from '../features/builder/siteStarters';
 import '../../../../services/gateway/assets/site_styles.css';
 import { SiteBilling, SiteBillingAccounts } from '../features/billing/SiteBilling';
 import { SiteDomain } from '../features/domains/SiteDomain';
@@ -36,16 +38,12 @@ function productPriceCents(price: string): number | null {
   const value = Number(dollars) * 100 + Number(cents.padEnd(2, '0'));
   return value >= 1 && value <= 99999999 ? value : null;
 }
-type SiteStyle = 'classic' | 'modern' | 'warm' | 'bold';
 const siteStyles: { id: SiteStyle; name: string; description: string }[] = [
   { id: 'classic', name: 'Classic', description: 'Simple, familiar, and distraction-free.' },
   { id: 'modern', name: 'Modern', description: 'Clean blue accents and rounded cards.' },
   { id: 'warm', name: 'Warm', description: 'Cream tones and elegant serif typography.' },
   { id: 'bold', name: 'Bold', description: 'Dark surfaces and vivid purple accents.' },
 ];
-function isSiteStyle(value: unknown): value is SiteStyle {
-  return siteStyles.some(style => style.id === value);
-}
 type Deployment = AlertDeployment & { region: string; style?: SiteStyle; canEdit?: boolean; hasLeads?: boolean };
 type BuilderDesign = { name: string; region: string; template: 'builder'; style: SiteStyle; businessName: string; listTitle: string; items: string; blocks: PageBlock[]; products?: StoreProduct[]; draftProducts?: Omit<ProductDraft, 'id'>[]; draftDeploymentId?: string; billingSiteId?: string };
 type DraftPreview = { url: string; expiresAt: string };
@@ -155,6 +153,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   const [billingSiteId, setBillingSiteId] = useState('');
   const [draftBusy, setDraftBusy] = useState(false);
   const [draftPreview, setDraftPreview] = useState<DraftPreview | null>(null);
+  const [reviewRevision, setReviewRevision] = useState(0);
   const [editorRevision, setEditorRevision] = useState(0);
   const nextProductId = useRef(2);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
@@ -189,6 +188,18 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   useEffect(() => {
     window.sessionStorage.setItem(deploymentViewStorageKey, deploymentView);
   }, [deploymentView]);
+
+  useEffect(() => {
+    if (!currentAccess?.canCreate || launchId) return;
+    try {
+      const pending = window.sessionStorage.getItem(demoHandoffKey);
+      if (!pending) return;
+      window.sessionStorage.removeItem(demoHandoffKey);
+      openDesignCopy(readPortableDesign(pending), 'Sample opened. Save it as a private draft to keep editing later.');
+    } catch (error) {
+      setMessage({ text: `Could not open your sample: ${errorMessage(error)}`, error: true });
+    }
+  }, [currentAccess?.canCreate, launchId]);
 
   useEffect(() => {
     sessionVersion.current++;
@@ -355,16 +366,39 @@ export function App({ authenticatedSession, onSignOut, authError }: {
       draftProducts: products.map(({ name, description, price, paymentLink }) => ({ name, description, price, paymentLink })) };
   }
 
-  async function previewAction(action: 'create' | 'revoke') {
+  function openDesignCopy(design: PortableDesign, notice: string) {
+    loadDesign({ name: design.name, region: 'us-west-2', template: 'builder', style: design.style,
+      businessName: design.name, listTitle: 'Services', items: '', blocks: design.blocks });
+    setEditingId(null);
+    setDraftPreview(null);
+    setSelectedCityDeployment(null);
+    setMessage({ text: notice, error: false });
+  }
+
+  async function importDesign(file: File) {
+    const version = sessionVersion.current;
+    setDraftBusy(true);
+    try {
+      if (file.size > 2 * 1024 * 1024) throw new Error('Choose a Roolinx design file under 2 MB.');
+      const design = readPortableDesign(await file.text());
+      if (version === sessionVersion.current) openDesignCopy(design, 'Editable copy opened. No live site or subscription was transferred.');
+    } catch (error) {
+      if (version === sessionVersion.current) setMessage({ text: `Could not import the design: ${errorMessage(error)}`, error: true });
+    } finally {
+      if (version === sessionVersion.current) setDraftBusy(false);
+    }
+  }
+
+  async function previewAction(action: 'create' | 'review' | 'revoke') {
     if (!authenticatedSession || draftBusy || !currentAccess?.canCreate) return;
     const version = sessionVersion.current;
     setDraftBusy(true);
     setMessage(null);
     try {
-      const result = await api<unknown>('/api/builder-draft/preview', authenticatedSession,
-        action === 'create' ? { method: 'PUT', body: builderDraftBody() } : { method: 'DELETE' });
+      const result = await api<unknown>(`/api/builder-draft/preview${action === 'review' ? '?review=1' : ''}`, authenticatedSession,
+        action !== 'revoke' ? { method: 'PUT', body: builderDraftBody() } : { method: 'DELETE' });
       if (version !== sessionVersion.current) return;
-      if (action === 'create') {
+      if (action !== 'revoke') {
         if (!isDraftPreview(result)) throw new Error('The server did not confirm a valid preview link.');
         setDraftPreview(result);
       } else {
@@ -374,6 +408,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         setDraftPreview(null);
         setMessage({ text: 'Preview link revoked.', error: false });
       }
+      setReviewRevision(value => value + 1);
     } catch (error) {
       if (version === sessionVersion.current) setMessage({ text: errorMessage(error), error: true });
     } finally {
@@ -583,6 +618,12 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         : <>
           <LaunchWorkspace key={`${authenticatedSession.actorId}:${launchSite.id}`} deploymentId={launchSite.id}
             session={authenticatedSession} siteUrl={launchSite.status === 'ready' ? launchSite.url : undefined} hasLeads={launchSite.hasLeads} />
+          {launchSite.status === 'ready' && launchSite.url && currentAccess.canConnectDomain &&
+            <section id="first-publish-domain" className="launch-empty" aria-label="Connect a domain">
+              <h3>Connect a domain (optional)</h3>
+              <p>Your CloudFront URL works independently. Use the domain setup to verify DNS ownership, routing, and HTTPS.</p>
+              <SiteDomain key={`launch-domain:${authenticatedSession.actorId}:${launchSite.id}`} session={authenticatedSession} siteId={launchSite.id} />
+            </section>}
           {launchSite.publishVersion !== undefined && <PublishHistory key={`history:${authenticatedSession.actorId}:${launchSite.id}`}
             deploymentId={launchSite.id} session={authenticatedSession} publishedVersion={launchSite.publishVersion}
             status={launchSite.status} updateError={launchSite.lastUpdateError} canRestore={currentAccess.canCreate}
@@ -621,7 +662,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         Your account, editor and drafts are free. Pay only for hosting and add-ons on each published site.
       </p>}
       {currentAccess?.billingModel === 'site-features' && currentAccess.role === 'customer_admin' && authenticatedSession &&
-        <SiteBillingAccounts key={authenticatedSession.actorId} session={authenticatedSession} onResume={id => {
+        <SiteBillingAccounts key={`billing-accounts:${authenticatedSession.actorId}`} session={authenticatedSession} onResume={id => {
           const existing = visibleDeployments.find(site => site.id === id);
           if (existing) {
             if (existing.canEdit) void editSite(existing);
@@ -645,6 +686,20 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         : currentAccess?.role === 'viewer' && <p className="deployment-notice">Your role provides read-only deployment access.</p>}
       {deploymentAccessOverride.error && authenticatedSession && <p role="alert">{deploymentAccessOverride.error}</p>}
       {currentAccess?.canCreate && !creating && <button type="button" className="secondary" disabled={draftBusy} onClick={() => void draftAction('load')}>Load saved builder draft</button>}
+      {currentAccess?.canCreate && !creating && <details>
+        <summary>Start from an industry starter or editable copy</summary>
+        <div className="builder-draft-actions">
+          {siteStarters.map(starter => <button key={starter.id} type="button" className="secondary" disabled={draftBusy}
+            onClick={() => openDesignCopy(starter.design, 'Starter opened. Replace the sample details before publishing.')}>
+            Use {starter.label.toLowerCase()} starter
+          </button>)}
+          <label>Import editable copy <input type="file" accept=".json,application/json" disabled={draftBusy} onChange={event => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = '';
+            if (file) void importDesign(file);
+          }} /></label>
+        </div>
+      </details>}
       {loadError && <p role="alert">{loadError}</p>}
       {authenticatedSession && currentAccess?.canList && <DeploymentAlerts key={authenticatedSession.actorId}
         sites={visibleDeployments} session={authenticatedSession} canCheck={currentAccess.canDelete}
@@ -762,9 +817,12 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         {template === 'builder' && <section className="builder-share-preview" aria-label="Share draft preview">
           <h4>Share draft preview</h4>
           <p>Anyone with the link can view a read-only snapshot of your current edits for 24 hours. Creating another link replaces the previous one. This does not save or publish your draft.</p>
+          <p>Use a client review link to let anyone holding it comment, approve the snapshot, and download an editable copy. Only share it directly with your client. This never grants access to the live site or its billing.</p>
           <div className="builder-draft-actions">
             <button type="button" className="secondary" disabled={draftBusy || submitting || !blocks.length}
               onClick={() => void previewAction('create')}>Create preview link</button>
+            <button type="button" className="secondary" disabled={draftBusy || submitting || !blocks.length}
+              onClick={() => void previewAction('review')}>Create client review link</button>
             <button type="button" className="secondary" disabled={draftBusy || submitting}
               onClick={() => void previewAction('revoke')}>Revoke preview link</button>
           </div>
@@ -774,6 +832,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
             <a href={draftPreview.url} target="_blank" rel="noreferrer">Open draft preview</a>
             <small>Expires <time dateTime={draftPreview.expiresAt}>{new Date(draftPreview.expiresAt).toLocaleString()}</time></small>
           </div>}
+          {authenticatedSession && <ClientReview key={`${authenticatedSession.actorId}:${reviewRevision}`} session={authenticatedSession} disabled={draftBusy || submitting} />}
         </section>}
         {template === 'builder' ? <SiteEditor key={`${editingId ?? 'new-design'}-${editorRevision}`} blocks={blocks} onChange={setBlocks} style={siteStyle} disabled={submitting || draftBusy} catalog={catalogPreview} /> : <div className="site-preview-block">
           <h4>Site preview</h4>
@@ -792,9 +851,18 @@ export function App({ authenticatedSession, onSignOut, authError }: {
             : template === 'storefront' ? "Buy buttons are disabled in this preview. Your deployed site opens each product's Stripe checkout."
             : 'Your business details update this preview. Empty lists show sample items here only.'}</p>
         </div>}
-        <p className="deployment-notice">Deploying creates a public static site on AWS S3 and CloudFront in the configured AWS account.
-          Anyone with the site URL can access it; it is not Tailscale-private.
-          AWS charges may apply until the resources are destroyed. Business listings are static lists; storefronts link to seller-owned Stripe checkout.
+        {!editingId && <section className="publish-checklist" aria-label="First publish overview">
+          <h4>Before your first publish</h4>
+          <ol>
+            <li><strong>Confirm the destination:</strong> {awsRegions.find(([code]) => code === region)?.[1]} ({region}). Publishing creates a public static site on AWS S3 and CloudFront in the configured AWS account.</li>
+            <li><strong>Review charges:</strong> {currentAccess?.billingModel === 'site-features'
+              ? 'Your Roolinx package price is shown below.' : 'If your Roolinx account requires a subscription, Stripe shows the configured price before you pay.'}
+              {' AWS bills separately for its resources, which may incur charges until deleted. No AWS cost estimate is included.'}</li>
+            <li><strong>Check the result:</strong> Open your CloudFront URL when the deployment is ready. Use the First publish guide to verify the public page and forms. A custom domain is optional; where enabled, the domain setup shows DNS and HTTPS status.</li>
+          </ol>
+        </section>}
+        <p className="deployment-notice">Anyone with the site URL can access it; it is not Tailscale-private.
+          Business listings are static lists; storefronts link to seller-owned Stripe checkout.
           Roolinx does not store card details or process storefront orders.</p>
         {currentAccess?.billingModel === 'site-features' && authenticatedSession && <SiteBilling
           key={`${authenticatedSession.actorId}-${editingId ?? 'new'}`}

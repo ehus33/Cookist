@@ -170,6 +170,7 @@ describe('Cognito authentication', () => {
     render(<Authentication />);
     const deploy = await screen.findByRole('button', { name: 'Deploy' });
     expect(screen.getByRole('heading', { name: 'Start with the plan.' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Exploded view' })).not.toBeInTheDocument();
     fireEvent.click(deploy);
     expect(deploy).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Configure' })).toHaveAttribute('aria-pressed', 'false');
