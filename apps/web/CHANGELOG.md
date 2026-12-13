@@ -1,5 +1,11 @@
 # @cookist/web
 
+## 1.21.0
+
+### Minor Changes
+
+- Add a free Company Agents marketplace with downloadable role packages and a full Company Builder bundle that can be imported into a local Ollama-enabled workspace.
+
 ## 1.20.0
 
 ### Minor Changes

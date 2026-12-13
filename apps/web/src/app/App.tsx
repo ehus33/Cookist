@@ -4,6 +4,7 @@ import { api, errorMessage } from '../shared/api';
 import type { Session } from '../shared/types';
 import { SiteEditor } from '../features/builder/SiteEditor';
 import { CompanyAgents } from '../features/builder/CompanyAgents';
+import { companyMarketplacePath } from '../features/builder/companyPackages';
 import { LaunchWorkspace } from '../features/builder/LaunchWorkspace';
 import { PublishHistory } from '../features/builder/PublishHistory';
 import { WorkspaceFeedback } from '../features/feedback/WorkspaceFeedback';
@@ -570,6 +571,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
       </div>
       {authenticatedSession && <button type="button" onClick={onSignOut}>Sign out</button>}
     </header>
+    <p><a href={companyMarketplacePath}>Company Agents marketplace</a></p>
     {authError && <p className="error" role="alert">{authError}</p>}
     {launchId ? <section className="launch-report-page">
       <a className="launch-back" href="/"><span aria-hidden="true">&larr;</span> Back to deployments</a>

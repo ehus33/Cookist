@@ -414,6 +414,12 @@ require authentication and enforce account/organization permissions, as does
 
 #### Local Ollama company agents
 
+The public Company Agents marketplace at `/agents` offers four free downloads:
+Company Strategist, Launch Planner, Website Copywriter, and Company Builder.
+The last package runs all three roles in sequence. Each download is a versioned
+JSON reference to a built-in role or bundle, not code, prompts, or model weights.
+Browsing and downloading do not require signing in and do not run models.
+
 This optional workflow is for a native, loopback-only gateway, not the hosted
 workspace or Docker Compose. Configure the existing Cognito deployment worker,
 set `HOST=127.0.0.1` and `COOKIST_DEPLOYMENT_ACCESS_MODE=local`, and keep the
@@ -433,6 +439,9 @@ empty to disable the feature. Restart the gateway with `.\scripts\start.ps1`.
 In **Company agents**, describe the business, audience, and offer. The
 strategist passes positioning to the launch planner; the website agent receives
 both. The workflow produces a launch checklist and text-only landing page.
+To run a single role instead, use **Import agent package** in the local
+workspace before generating. Standalone roles use the brief directly and
+return only positioning, a launch plan, or an editable page, respectively.
 **Refine draft and plan** gives the agents the original brief and their previous
 completed handoffs. **Open draft in visual builder** loads the result into a
 new editor. Use **Save draft** to keep edits. The agents never publish a site,
@@ -441,8 +450,8 @@ send messages, or provision resources.
 The gateway keeps one private, ephemeral company workspace per signed-in user
 and tenant. The cache holds up to 16 workspaces and expires each one an hour
 after its last successful run; it is also lost on gateway restart.
-Use **Clear company history** before starting a different company. This does
-not delete a separately saved builder draft. Manual builder edits are not sent
+Use **Clear company history** before starting a different company or switching
+packages. This does not delete a separately saved builder draft. Manual builder edits are not sent
 back to the agents. Avoid putting credentials or private customer data in briefs.
 
 Choose **Visual builder** to open Cookist's Page studio. The left-hand Add elements

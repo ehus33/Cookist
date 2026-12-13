@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { companyMarketplacePath } from '../builder/companyPackages';
 import { LandingMascot } from './LandingMascot';
 import './landing.css';
 
@@ -62,6 +63,7 @@ export function Landing({ error, onSignIn, onSignUp }: {
             {onSignUp ? 'Sign in' : 'Sign in or sign up'} <span aria-hidden="true">&rarr;</span>
           </button>
         </div>
+        <p><a href={companyMarketplacePath}>Browse the Company Agents marketplace</a></p>
       </div>
       <div className="landing-scene" aria-hidden="true">
         <LandingMascot />
