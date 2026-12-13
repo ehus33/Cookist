@@ -19,17 +19,16 @@ function isErrorBody(value: unknown): value is { error: { message: string; code?
 
 export async function api<T>(
   path: string, session: Session | null = null,
-  options: { method?: string; body?: object; signal?: AbortSignal } = {},
+  options: { method?: string; body?: object; signal?: AbortSignal; timeoutMs?: number } = {},
 ): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (session) headers.Authorization = `Bearer ${session.token}`;
   if (options.body) headers['Content-Type'] = 'application/json';
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? 12000);
   const response = await fetch(path, {
     method: options.method ?? 'GET', headers,
     body: options.body ? JSON.stringify(options.body) : undefined,
-    signal: options.signal
-      ? AbortSignal.any([options.signal, AbortSignal.timeout(12000)])
-      : AbortSignal.timeout(12000),
+    signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
   });
   if (!response.ok) {
     const text = await response.text();

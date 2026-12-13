@@ -193,24 +193,12 @@ func (w *deploymentWorker) siteBillingRoute(rw http.ResponseWriter, r *http.Requ
 	decoder := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1024))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&input) != nil || decoder.Decode(&struct{}{}) != io.EOF ||
-		(input.SiteID != "" && !idPattern.MatchString(input.SiteID)) {
-		jsonError(rw, 400, "invalid_request", "Select site features without supplying prices or customer IDs.")
+		!idPattern.MatchString(input.SiteID) {
+		jsonError(rw, 400, "invalid_request", "Provide a valid billing site ID and select features without supplying prices or customer IDs.")
 		return true
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	if input.SiteID == "" {
-		if input.Portal {
-			jsonError(rw, 400, "invalid_request", "Choose an existing billing site.")
-			return true
-		}
-		var id [16]byte
-		if _, err := rand.Read(id[:]); err != nil {
-			w.billingError(rw, err)
-			return true
-		}
-		input.SiteID = hex.EncodeToString(id[:])
-	}
 	f := siteFeatures{Product: w.featureProduct, Contact: input.Contact, Waitlist: input.Waitlist, Catalog: input.Catalog}
 	key := siteBillingKey(access.TenantID, input.SiteID)
 	unlock, err := w.billing.lock(key)
@@ -284,14 +272,11 @@ func (w *deploymentWorker) checkoutSite(ctx context.Context, key, tenant, site s
 		return "", &deploymentError{409, "already_subscribed", "This site already has a subscription. Use its billing portal."}
 	}
 	if record.CheckoutID != "" {
-		session, err := b.client.V1CheckoutSessions.Retrieve(ctx, record.CheckoutID, nil)
+		session, err := b.previousCheckout(ctx, record)
 		if err != nil {
 			return "", err
 		}
-		if session.Customer == nil || session.Customer.ID != record.CustomerID || session.Livemode != b.live {
-			return "", errors.New("unexpected feature checkout identity")
-		}
-		if session.Status == stripe.CheckoutSessionStatusOpen {
+		if session != nil {
 			return stripeRedirect(session.URL, "checkout.stripe.com")
 		}
 		record.CheckoutID, record.AttemptID = "", ""

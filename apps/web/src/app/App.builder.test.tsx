@@ -11,6 +11,48 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
+it('reviews an AI launch plan and opens an editable draft without publishing', async () => {
+  const path = '/api/builder-draft/company-agents';
+  const draft = {
+    name: 'Coffee Cart', region: 'us-west-2', template: 'builder', style: 'warm', businessName: 'Coffee Cart', listTitle: 'Services', items: '',
+    blocks: [
+      { id: 'company-1', type: 'heading', text: 'Morning coffee', url: '', alt: '', align: 'left', size: 'large' },
+      { id: 'company-2', type: 'text', text: 'Coffee for commuters', url: '', alt: '', align: 'left', size: 'medium' },
+    ],
+  };
+  const api = vi.spyOn(apiModule, 'api').mockImplementation(async (request, _session, options) => {
+    if (request === '/api/deployment-access') return { ...ownerAccess, canUseCompanyAgents: true };
+    if (request === '/api/deployments' && !options?.method) return [];
+    if (request === path && options?.method === 'POST') {
+      return { draft, plan: ['Interview commuters', 'Run a pilot', 'Track repeat customers'], historyId: 'revision-1' };
+    }
+    if (request === path) return null;
+    if (request === '/api/builder-draft' && options?.method === 'PUT') return { draft: options.body };
+    throw new Error(`Unexpected request: ${request}`);
+  });
+  render(<App authenticatedSession={session} />);
+  const brief = await screen.findByRole('textbox', { name: 'Company brief' });
+  fireEvent.change(brief, { target: { value: 'Coffee carts serving train stations' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Generate draft and plan' }));
+  expect(await screen.findByText('Run a pilot')).toBeVisible();
+  expect(api).toHaveBeenCalledWith(path, session, expect.objectContaining({
+    method: 'POST', body: { prompt: 'Coffee carts serving train stations', historyId: '' },
+  }));
+  expect(screen.queryByLabelText('Deployment name')).not.toBeInTheDocument();
+  const open = screen.getByRole('button', { name: 'Open draft in visual builder' });
+  fireEvent.click(open);
+  const name = screen.getByLabelText('Deployment name');
+  expect(name).toHaveValue('Coffee Cart');
+  expect(open).toBeDisabled();
+  fireEvent.change(name, { target: { value: 'Station Coffee' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+  expect(await screen.findByText(/Draft saved to your account/)).toBeVisible();
+  expect(api).toHaveBeenCalledWith('/api/builder-draft', session, {
+    method: 'PUT', body: expect.objectContaining({ name: 'Station Coffee', blocks: draft.blocks }),
+  });
+  expect(api.mock.calls.some(([request, , options]) => request === '/api/deployments' && options?.method === 'POST')).toBe(false);
+});
+
 it('opens Analytics by default and loads the private inbox and email in the Leads tab', async () => {
   const id = 'a'.repeat(32);
   const path = `/deployments/${id}/launch`;

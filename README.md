@@ -22,8 +22,8 @@ otherwise browser deployment submissions are rejected even when listing works.
 Native apps remain placeholder shells.
 
 This is a prelaunch configuration, not a production workspace launch.
-Persistent CloudTrail/data-event logging and CloudWatch monitoring are not
-configured; complete the logging and monitoring requirements below before
+The [observability stack](deploy/observability/) is available for rollout;
+verify live CloudTrail delivery and CloudWatch alarms before
 real-user or production use. Site provisioning must be tested separately:
 configuration checks do not create a site or prove a full Terraform apply.
 
@@ -162,8 +162,10 @@ The existing 20-product catalog limit and shared 1,000-entry inbox/per-form rate
 limits remain; this is not unlimited hosting or an automated traffic-overage plan.
 
 `GET /api/billing/site` lists the administrator's billing sites, including reserved
-or resource-deleted sites. `POST /api/billing/site` accepts `siteId` (optional for
-new checkout), `contact`, `waitlist`, `catalog` and `portal`. The UI provides a
+or resource-deleted sites. `POST /api/billing/site` requires a `siteId` even for
+new checkout so a retry cannot silently create a different billing account.
+Reuse the same 32-character lowercase hexadecimal ID on retries. The endpoint
+also accepts `contact`, `waitlist`, `catalog` and `portal`. The UI provides a
 portal and a way to resume reserved billing sites. Save your design before leaving
 for Stripe; an unsaved editor is not restored automatically.
 
@@ -409,6 +411,39 @@ Drafts use `GET`, `PUT`, and `DELETE /api/builder-draft`. Designs use
 `DELETE /api/deployments/{id}/submissions/{submissionId}`. All these API routes
 require authentication and enforce account/organization permissions, as does
 `GET /api/deployments/{id}/submissions/analytics`.
+
+#### Local Ollama company agents
+
+This optional workflow is for a native, loopback-only gateway, not the hosted
+workspace or Docker Compose. Configure the existing Cognito deployment worker,
+set `HOST=127.0.0.1` and `COOKIST_DEPLOYMENT_ACCESS_MODE=local`, and keep the
+gateway off public proxies. Start Ollama on `127.0.0.1:11434` with
+[`OLLAMA_NO_CLOUD=1`](https://docs.ollama.com/faq) set on the Ollama process.
+Pull local models that support JSON responses. In the gateway's `.env`, set:
+
+```dotenv
+COOKIST_COMPANY_STRATEGY_MODEL=qwen2.5:7b
+COOKIST_COMPANY_LAUNCH_MODEL=qwen2.5:7b
+COOKIST_COMPANY_WEBSITE_MODEL=llama3.2:3b
+```
+
+Use installed model names; roles can share a model. Leave all three settings
+empty to disable the feature. Restart the gateway with `.\scripts\start.ps1`.
+
+In **Company agents**, describe the business, audience, and offer. The
+strategist passes positioning to the launch planner; the website agent receives
+both. The workflow produces a launch checklist and text-only landing page.
+**Refine draft and plan** gives the agents the original brief and their previous
+completed handoffs. **Open draft in visual builder** loads the result into a
+new editor. Use **Save draft** to keep edits. The agents never publish a site,
+send messages, or provision resources.
+
+The gateway keeps one private, ephemeral company workspace per signed-in user
+and tenant. The cache holds up to 16 workspaces and expires each one an hour
+after its last successful run; it is also lost on gateway restart.
+Use **Clear company history** before starting a different company. This does
+not delete a separately saved builder draft. Manual builder edits are not sent
+back to the agents. Avoid putting credentials or private customer data in briefs.
 
 Choose **Visual builder** to open Cookist's Page studio. The left-hand Add elements
 sidebar has square icon tiles with visible labels; it stays within reach while
@@ -952,6 +987,55 @@ does not automatically retry jobs.
 Configure access logging, CloudTrail data events and CloudWatch monitoring before
 real use. This initial worker is not a production multi-tenant deployment service.
 
+### Hosted worker observability
+
+The [observability Terraform stack](deploy/observability/) targets the commercial
+AWS partition and is separate from the site and worker-role stacks. It enables
+a multi-region CloudTrail trail for account management activity (including
+global services) and S3 object writes
+under the `cookist-<account-id>-*` bucket namespace. S3 object reads are not
+recorded by this trail. Logs and integrity digests go to a dedicated private
+SSE-S3 bucket with a 365-day expiration rule. The stack also adds CloudWatch
+alarms for EC2 status failure or loss of data (two five-minute periods) and
+average CPU at or above 85% (three five-minute periods). These alarms do not
+check application or public endpoint health and do not remediate automatically.
+
+Use an authorized administrative profile, not the site worker. Before applying,
+check `aws cloudtrail describe-trails` for existing account or organization
+coverage; avoid overlapping paid data events or replacing a shared trail.
+Confirm the hosted EC2 instance ID and region, and review estimated charges
+for S3, CloudTrail data events, CloudWatch alarms, and optional SNS. Keep
+Terraform state and saved plans in a private operator directory. For example,
+from the repository root in PowerShell, with a private directory at
+`$stateDir` and the confirmed values set in your shell:
+
+```powershell
+$env:AWS_PROFILE = 'cookist'
+aws sso login --profile $env:AWS_PROFILE
+aws sts get-caller-identity
+$env:TF_VAR_account_id = '<target-account-id>'
+$env:TF_VAR_region = '<hosted-worker-region>'
+$env:TF_VAR_worker_instance_id = '<hosted-worker-instance-id>'
+$env:TF_DATA_DIR = Join-Path $stateDir 'terraform-data'
+$state = Join-Path $stateDir 'observability.tfstate'
+$plan = Join-Path $stateDir 'observability.tfplan'
+terraform '-chdir=deploy\observability' init
+terraform '-chdir=deploy\observability' plan "-state=$state" "-out=$plan"
+terraform '-chdir=deploy\observability' show $plan
+terraform '-chdir=deploy\observability' apply "-state=$state" $plan
+```
+
+For notifications, set `TF_VAR_alarm_topic_arn` before planning to an existing
+SNS topic in the same account and region. Confirm its subscriptions and policy
+allow CloudWatch to publish. Without a topic the alarms are visible in CloudWatch
+but do not notify anyone. After applying, use `aws cloudtrail get-trail-status`
+in the trail's home region with the `trail_arn` output and verify both
+`IsLogging` and recent S3 delivery
+without a delivery error. Use `aws cloudwatch describe-alarms` with the
+`worker_alarm_names` outputs in the worker region to verify evaluation and
+notification configuration. Check S3 for delivered management and scoped data
+events; CloudTrail Event History does not show data events.
+
 ## Experimental authentication
 
 The web app can use Cognito managed login with authorization code and PKCE.
@@ -1015,6 +1099,61 @@ open the portal for a disposable test subscription, cancel it, and verify that a
 changes at the configured effective date after Stripe webhooks. Repeat in live mode
 under a separate launch checklist before accepting customer payments. Deleting site
 resources is not a substitute for canceling a subscription.
+
+### Launch checks for payments, accounts, and traffic
+
+- **Interrupted checkout:** In Stripe test mode, request checkout twice for the
+  same organization or site, pay once, then close the tab or go offline before
+  returning. Confirm there is only one subscription and the workspace grants
+  access only after Stripe confirms payment. A completed Checkout session whose
+  subscription has not reconciled returns `checkout_pending` rather than opening
+  another session. Reopen the workspace, refresh the billing accounts, and check
+  the existing Stripe billing portal before paying again. For a site, resume its
+  existing billing account instead of creating a new one. Seller Payment Links
+  require separate test purchases and reconciliation in the seller's account.
+- **Identity and email:** In an isolated Cognito pool, sign up with a mixed-case
+  address and complete managed-login password reset. Verify a reset code goes
+  to the verified recovery address, works once, and that the new password
+  signs in to the same account. Repeat verification, recovery, and any enabled
+  receipts using a real relay address you control; a valid email field does not
+  prove relay delivery. Submit names such as `O'Connor` through a staging lead
+  form and verify the stored name and inbox display.
+- **iPhone photos and booking:** The builder accepts hosted HTTPS image URLs,
+  not photo uploads. Verify selected images on Safari using a hosted JPEG or PNG.
+  If using an external booking link, verify the displayed appointment and
+  confirmation agree for visitors in a different time zone, including a
+  daylight-saving transition if applicable.
+- **Traffic:** Load-test an authorized staging environment, not the live site.
+  Test cached CloudFront page views separately from gateway sign-in, inbox reads,
+  and form or waitlist writes. Ramp traffic in steps, record sustained concurrency,
+  p95 latency, 5xx and 429 rates, and verify acknowledged writes are retained
+  without duplicates. Exercise the documented write caps and `Retry-After`
+  behavior deliberately. Stop the test if latency or errors exceed the staging
+  budget; do not claim 10,000 concurrent users unless the target traffic mix
+  passes. Mock Stripe/Resend and other metered dependencies for load generation.
+
+### Account deletion requests
+
+There is no self-service account deletion. A user can request deletion at
+`hello@trymachi.com`. Before public signup, rehearse this process with a
+disposable account and document any data that must be retained:
+
+1. Verify the requester controls the account using a trusted channel; never
+   request their password or verification code. Identify the Cognito account
+   and its tenant, and distinguish personal data from company-owned sites.
+2. For a site or tenant being closed, confirm who can authorize closure. Cancel
+   the relevant subscriptions in Stripe and confirm the effective dates. For
+   retained organization sites, arrange authorized ownership and billing
+   continuity instead of deleting shared resources. Separately remove approved
+   sites through **Delete resources** and verify cloud cleanup.
+3. Inventory private drafts, active review links, and any other applicable
+   account data. Revoke the links and remove the drafts as authorized. Clear
+   local company-agent history if enabled. Confirm which records or backups
+   must be retained, restrict access, and document when they will expire.
+4. Remove the account's workspace access, revoke sessions, then remove the
+   Cognito account through authorized administration. Verify sign-in and
+   workspace access fail. Send a completion notice that distinguishes what
+   was deleted, what was retained, and any subscription still in effect.
 
 ### Auth environment configuration
 
