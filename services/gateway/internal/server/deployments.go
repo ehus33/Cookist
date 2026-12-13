@@ -81,6 +81,7 @@ type deploymentWorker struct {
 	billing                                  *stripeBilling
 	featureProduct                           string
 	publicOrigin                             string
+	previewOrigin                            string
 	waitlistEmail                            *waitlistMailer
 	leadAlerts                               *leadAlertMailer
 	feedbackReceipts                         *feedbackReceiptMailer

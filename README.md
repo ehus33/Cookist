@@ -21,6 +21,18 @@ The hosted gateway's `ALLOWED_ORIGINS` must include `https://trymachi.com`;
 otherwise browser deployment submissions are rejected even when listing works.
 Native apps remain placeholder shells.
 
+On the signed-out landing page, scroll down to separate the deployment stack
+and back up to reassemble it. Select **Configure**, **Deploy**, or **Manage**
+to highlight a layer and see what happens at that stage. With reduced motion
+enabled, the diagram stays separated without animation.
+
+**Try a sample site** opens the editor without an account. Pick the restaurant
+or contractor starter, edit its content, and try **Phone preview**. Edits stay
+in the browser. Choose **Continue with this design** and sign in in the same
+tab to open it as an unpublished design once your account can create sites.
+Nothing is saved to your account until you choose **Save draft**. Both
+starters are also available directly in the deployment workspace.
+
 This is a prelaunch configuration, not a production workspace launch.
 The [observability stack](deploy/observability/) is available for rollout;
 verify live CloudTrail delivery and CloudWatch alarms before
@@ -276,9 +288,26 @@ stock or mark orders paid. Existing blank/business deployments are not converted
   access early. Forms, checkout, outbound buttons, and site analytics are disabled.
   HTTPS images still load from their hosts. Share the link only with intended
   reviewers; revocation cannot remove copies they've already made.
-  The gateway needs `COOKIST_PUBLIC_ORIGIN`, and the public proxy must forward
+  The gateway uses `COOKIST_DRAFT_PREVIEW_ORIGIN` when set, otherwise
+  `COOKIST_PUBLIC_ORIGIN`. The HTTPS origin must forward requests to the same
+  gateway and preview storage that issue the links. For local testing, use a
+  separate private HTTPS origin instead of the hosted app's domain; the override
+  does not change published forms or billing. The proxy must preserve the
+  original host and forward
   `GET` and `HEAD /preview/*` without caching or logging the link (the supplied
   Caddy config forwards these routes without access logging).
+- **Create client review link** explicitly enables comments, approval, and
+  design download on that snapshot. Anyone holding the link can review; approval
+  is not proof of identity. Use **Check client feedback** to read the response.
+  Review links share the ordinary preview's lifetime and replacement rules.
+  The proxy must also forward review `POST` requests without logging the link
+  or caching its response. The recipient can **Import editable copy** in their
+  own workspace. The copy does not transfer the live site, AWS resources,
+  subscription, or product payment settings.
+- **Before your first publish** explains the destination, Roolinx pricing, and
+  separate AWS charges without giving an AWS estimate. Once the site is ready,
+  the launch report provides the existing public-page and form checks and,
+  where enabled, the optional custom-domain DNS and HTTPS checks.
 - **Startup sections** insert editable Hero, Features, Pricing, Testimonials,
   and FAQ layouts using standard elements. One Undo removes the whole inserted
   section. Replace sample copy and supply button destinations before publishing;

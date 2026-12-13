@@ -18,12 +18,13 @@ const elementIcons: Record<BlockType, ReactNode> = {
   waitlist: <><path d="M5 5h9M5 10h9M5 15h5M18 12v8m-4-4h8" /></>,
 };
 
-export function SiteEditor({ blocks, onChange, style, disabled, catalog }: {
+export function SiteEditor({ blocks, onChange, style, disabled, catalog, sample = false }: {
   blocks: PageBlock[];
   onChange: (blocks: PageBlock[]) => void;
   style: string;
   disabled: boolean;
   catalog: ReactNode;
+  sample?: boolean;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mobile, setMobile] = useState(false);
@@ -144,7 +145,8 @@ export function SiteEditor({ blocks, onChange, style, disabled, catalog }: {
       </div>
     </div>
     <p>Drag elements above, below, or to the left/right of a single element. Each row holds up to two elements of any type.
-      On phones, paired elements stack. Use Add placement or Place beside previous without dragging. Save a draft to keep your work; use the deployment form to publish changes.</p>
+      On phones, paired elements stack. Use Add placement or Place beside previous without dragging.
+      {sample ? ' Sample changes are stored only in this browser.' : ' Save a draft to keep your work; use the deployment form to publish changes.'}</p>
     <div className={`builder-layout${preview ? ' is-preview' : ''}`}>
       {!preview && <aside className="builder-palette" aria-label="Add elements">
         <h5>Add elements</h5>

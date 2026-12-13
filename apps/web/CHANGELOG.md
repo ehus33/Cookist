@@ -1,5 +1,13 @@
 # @cookist/web
 
+## 1.22.0
+
+### Minor Changes
+
+- Try the visual builder without signing in using the restaurant or contractor starter, then bring your edits into your workspace after sign-in. The landing page now shows the deployment stack separating as you scroll, and the first-publish guide explains Roolinx pricing, separate AWS charges, and domain checks.
+
+  Share an opt-in client review link to collect comments and approval on a draft snapshot. Clients can download an editable copy without taking over the live site or its billing.
+
 ## 1.21.0
 
 ### Minor Changes

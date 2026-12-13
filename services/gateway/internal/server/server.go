@@ -290,6 +290,10 @@ func Run() {
 		if deployments.publicOrigin != "" && !validFormOrigin(deployments.publicOrigin) {
 			log.Fatal("COOKIST_PUBLIC_ORIGIN must be an HTTPS origin without a path for lead forms")
 		}
+		deployments.previewOrigin = os.Getenv("COOKIST_DRAFT_PREVIEW_ORIGIN")
+		if deployments.previewOrigin != "" && draftReviewOrigin(deployments.previewOrigin) == "" {
+			log.Fatal("COOKIST_DRAFT_PREVIEW_ORIGIN must be an HTTPS origin without a path, query, or fragment")
+		}
 		deployments.waitlistEmail, err = configureWaitlistMailer(deployments.publicOrigin)
 		if err != nil {
 			log.Fatal(err)

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -24,24 +23,32 @@ const (
 )
 
 type draftPreview struct {
-	KeyHash   [32]byte  `json:"keyHash"`
-	ExpiresAt time.Time `json:"expiresAt"`
-	HTML      string    `json:"html"`
+	KeyHash   [32]byte            `json:"keyHash"`
+	ExpiresAt time.Time           `json:"expiresAt"`
+	HTML      string              `json:"html"`
+	Review    *draftPreviewReview `json:"review,omitempty"`
 }
 
 func (w *deploymentWorker) draftPreviewFile(owner string) string {
 	return filepath.Join(w.root, ".previews", owner+".json")
 }
 
-func draftPreviewError(rw http.ResponseWriter, err error) {
-	log.Printf("draft preview storage failed: %v", err)
+func (w *deploymentWorker) draftPreviewOrigin() string {
+	if w.previewOrigin != "" {
+		return w.previewOrigin
+	}
+	return w.publicOrigin
+}
+
+func draftPreviewError(rw http.ResponseWriter) {
 	jsonError(rw, 500, "storage_error", "Unable to access the draft preview. Please try again.")
 }
 
 func (w *deploymentWorker) manageDraftPreview(rw http.ResponseWriter, r *http.Request, access deploymentAccess) {
-	if r.Method != http.MethodPut && r.Method != http.MethodDelete {
-		rw.Header().Set("Allow", "PUT, DELETE")
-		jsonError(rw, 405, "method_not_allowed", "Use PUT to create a preview or DELETE to revoke it.")
+	rw.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodGet && r.Method != http.MethodPut && r.Method != http.MethodDelete {
+		rw.Header().Set("Allow", "GET, PUT, DELETE")
+		jsonError(rw, 405, "method_not_allowed", "Use GET for feedback, PUT to create a preview or DELETE to revoke it.")
 		return
 	}
 	if access.ActorID == "" {
@@ -50,11 +57,15 @@ func (w *deploymentWorker) manageDraftPreview(rw http.ResponseWriter, r *http.Re
 	}
 	owner := builderDraftOwner(access)
 	filename := w.draftPreviewFile(owner)
+	if r.Method == http.MethodGet {
+		readDraftPreviewFeedback(rw, filename)
+		return
+	}
 	if r.Method == http.MethodDelete {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		if err := os.Remove(filename); err != nil && !errors.Is(err, os.ErrNotExist) {
-			draftPreviewError(rw, err)
+			draftPreviewError(rw)
 			return
 		}
 		builderJSON(rw, 200, map[string]bool{"revoked": true})
@@ -64,7 +75,13 @@ func (w *deploymentWorker) manageDraftPreview(rw http.ResponseWriter, r *http.Re
 		builderAccessError(rw, err)
 		return
 	}
-	if !validFormOrigin(w.publicOrigin) {
+	optIn := r.URL.RawQuery == "review=1"
+	if r.URL.ForceQuery || (r.URL.RawQuery != "" && !optIn) {
+		jsonError(rw, 400, "invalid_preview_query", "Use no query for a preview or exactly ?review=1 for client review.")
+		return
+	}
+	origin := w.draftPreviewOrigin()
+	if !validFormOrigin(origin) || (optIn && draftReviewOrigin(origin) == "") {
 		jsonError(rw, 409, "preview_unavailable", "Shareable previews need a configured HTTPS public origin.")
 		return
 	}
@@ -82,17 +99,25 @@ func (w *deploymentWorker) manageDraftPreview(rw http.ResponseWriter, r *http.Re
 	}
 	var key [32]byte
 	if _, err := rand.Read(key[:]); err != nil {
-		draftPreviewError(rw, err)
+		draftPreviewError(rw)
 		return
 	}
-	page := renderDraftPreview(req)
+	preview := draftPreview{KeyHash: sha256.Sum256(key[:]), HTML: renderDraftPreview(req)}
+	if optIn {
+		preview.Review = newDraftPreviewReview(req)
+		if _, err := rand.Read(preview.Review.Nonce[:]); err != nil {
+			draftPreviewError(rw)
+			return
+		}
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if !w.checkDraftTarget(rw, access, req.DraftDeploymentID) {
 		return
 	}
 	expires := time.Now().UTC().Add(draftPreviewTTL)
-	data, err := json.Marshal(draftPreview{KeyHash: sha256.Sum256(key[:]), ExpiresAt: expires, HTML: page})
+	preview.ExpiresAt = expires
+	data, err := json.Marshal(preview)
 	if err == nil {
 		err = os.MkdirAll(filepath.Dir(filename), 0700)
 	}
@@ -100,11 +125,11 @@ func (w *deploymentWorker) manageDraftPreview(rw http.ResponseWriter, r *http.Re
 		err = atomicBuilderFile(filename, data)
 	}
 	if err != nil {
-		draftPreviewError(rw, err)
+		draftPreviewError(rw)
 		return
 	}
 	builderJSON(rw, 200, map[string]any{
-		"url": w.publicOrigin + draftPreviewPath + owner + "/" + hex.EncodeToString(key[:]), "expiresAt": expires,
+		"url": origin + draftPreviewPath + owner + "/" + hex.EncodeToString(key[:]), "expiresAt": expires,
 	})
 }
 
@@ -119,8 +144,30 @@ func unavailableDraftPreview(rw http.ResponseWriter) {
 	http.Error(rw, "This draft preview is unavailable. Ask the sender for a new link.", http.StatusNotFound)
 }
 
+func loadDraftPreview(path string) (draftPreview, error) {
+	var preview draftPreview
+	data, err := os.ReadFile(path)
+	if err == nil {
+		err = json.Unmarshal(data, &preview)
+	}
+	return preview, err
+}
+
+func authorizedDraftPreview(rw http.ResponseWriter, path string, hash [32]byte) (draftPreview, bool) {
+	preview, err := loadDraftPreview(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		draftPreviewError(rw)
+		return preview, false
+	}
+	if err != nil || subtle.ConstantTimeCompare(hash[:], preview.KeyHash[:]) != 1 || !time.Now().Before(preview.ExpiresAt) {
+		unavailableDraftPreview(rw)
+		return preview, false
+	}
+	return preview, true
+}
+
 func (w *deploymentWorker) viewDraftPreview(rw http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodPost {
 		rw.Header().Set("Allow", "GET, HEAD")
 		http.Error(rw, "Use GET to view a preview.", http.StatusMethodNotAllowed)
 		return
@@ -128,33 +175,40 @@ func (w *deploymentWorker) viewDraftPreview(rw http.ResponseWriter, r *http.Requ
 	owner, key, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, draftPreviewPath), "/")
 	ownerBytes, ownerErr := hex.DecodeString(owner)
 	keyBytes, keyErr := hex.DecodeString(key)
-	if !ok || ownerErr != nil || keyErr != nil || len(ownerBytes) != 32 || len(keyBytes) != 32 || r.URL.RawQuery != "" {
+	download := r.URL.RawQuery == "download=1"
+	if !ok || ownerErr != nil || keyErr != nil || len(ownerBytes) != 32 || len(keyBytes) != 32 ||
+		(r.URL.RawQuery != "" && (!download || r.Method == http.MethodPost)) {
 		unavailableDraftPreview(rw)
 		return
 	}
 	path := w.draftPreviewFile(hex.EncodeToString(ownerBytes))
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		unavailableDraftPreview(rw)
-		return
-	}
-	var preview draftPreview
-	if err == nil {
-		err = json.Unmarshal(data, &preview)
-	}
-	if err != nil {
-		draftPreviewError(rw, err)
-		return
-	}
 	hash := sha256.Sum256(keyBytes)
-	if subtle.ConstantTimeCompare(hash[:], preview.KeyHash[:]) != 1 || !time.Now().Before(preview.ExpiresAt) {
+	preview, ok := authorizedDraftPreview(rw, path, hash)
+	if !ok {
+		return
+	}
+	if preview.Review != nil && r.URL.ForceQuery {
 		unavailableDraftPreview(rw)
 		return
 	}
-	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if r.Method == http.MethodGet {
-		_, _ = rw.Write([]byte(preview.HTML))
+	if download {
+		if preview.Review == nil || w.draftReviewRequestOrigin(r) == "" {
+			unavailableDraftPreview(rw)
+		} else {
+			writeDraftPreviewCopy(rw, r, preview.Review.Copy)
+		}
+		return
 	}
+	if r.Method == http.MethodPost {
+		if preview.Review == nil {
+			rw.Header().Set("Allow", "GET, HEAD")
+			http.Error(rw, "Use GET to view a preview.", http.StatusMethodNotAllowed)
+		} else {
+			w.submitDraftReview(rw, r, path, hash)
+		}
+		return
+	}
+	w.writeDraftPreviewPage(rw, r, preview, "")
 }
 
 func renderDraftPreview(req deploymentRequest) string {

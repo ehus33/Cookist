@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { DevFeatureFlags, readLaunchGateOverride } from './DevFeatureFlags';
 import { LaunchArtwork } from './LaunchArtwork';
 import { companyMarketplacePath } from '../builder/companyPackages';
+import { demoPath } from '../builder/siteStarters';
 import './launch.css';
 
 const launchDateTime = '2027-01-04T00:00:00-08:00';
@@ -65,6 +66,7 @@ function LaunchCountdown({ children, beforeLaunch }: LaunchGateProps) {
         </div>)}
       </dl>
       {beforeLaunch}
+      <p><a href={demoPath}>Try a sample site</a></p>
       <p><a href={companyMarketplacePath}>Browse the Company Agents marketplace</a></p>
     </section>
     <LaunchArtwork />
