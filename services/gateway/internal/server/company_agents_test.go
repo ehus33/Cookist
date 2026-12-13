@@ -79,6 +79,7 @@ func TestCompanyAgentsHandoffsAndHistory(t *testing.T) {
 	initial := request("POST", `{"prompt":"Coffee carts"}`, 200).Body.String()
 	var result companyDraft
 	if err := json.Unmarshal([]byte(initial), &result); err != nil || result.HistoryID == "" ||
+		result.Package != companyBundle || result.Draft == nil ||
 		result.Draft.Template != "builder" || len(result.Draft.Blocks) != 2 || result.Draft.Blocks[1].Text != "Your morning cup." ||
 		len(result.Plan) != 3 {
 		t.Fatalf("invalid draft response: %s", initial)
@@ -91,6 +92,7 @@ func TestCompanyAgentsHandoffsAndHistory(t *testing.T) {
 		t.Fatalf("private history was not protected: %d %s", denied.Code, denied.Body)
 	}
 	request("POST", `{"prompt":"Different company"}`, 409)
+	request("POST", `{"prompt":"Change roles","package":"strategist","historyId":"`+result.HistoryID+`"}`, 409)
 	request("POST", `{"prompt":"Focus on stations","historyId":"`+result.HistoryID+`"}`, 502)
 	if body := request("GET", "", 200).Body.String(); body != initial {
 		t.Fatalf("failed revision changed the cached result: %s", body)
@@ -107,6 +109,57 @@ func TestCompanyAgentsHandoffsAndHistory(t *testing.T) {
 	}
 	if calls.Load() != 9 {
 		t.Fatalf("unexpected number of model calls: %d", calls.Load())
+	}
+}
+
+func TestCompanyAgentStandalonePackages(t *testing.T) {
+	var calls atomic.Int32
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Model string `json:"model"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		calls.Add(1)
+		content := map[string]string{
+			"strategy": `{"positioning":"Serve office commuters"}`,
+			"launch":   `{"plan":["Interview commuters","Pilot in one station","Measure demand"]}`,
+			"website":  `{"name":"Coffee Cart","style":"warm","blocks":[{"type":"heading","text":"Good coffee on the go"},{"type":"text","text":"Your morning cup."}]}`,
+		}[request.Model]
+		_ = json.NewEncoder(w).Encode(map[string]any{"done": true, "message": map[string]string{"content": content}})
+	}))
+	defer model.Close()
+	for _, id := range []string{companyStrategist, companyPlanner, companyCopywriter, "unlisted"} {
+		t.Run(id, func(t *testing.T) {
+			worker, core := testWorker(t)
+			worker.companyAgents = newCompanyAgents(model.URL+"/api/chat", [3]string{"strategy", "launch", "website"})
+			gateway, err := newGateway(core.URL, t.TempDir(), nil, worker)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := calls.Load()
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, companyAgentsPath, strings.NewReader(`{"prompt":"Coffee carts","package":"`+id+`"}`))
+			req.Header.Set("Authorization", "Bearer owner")
+			gateway.ServeHTTP(rec, req)
+			if id == "unlisted" {
+				if rec.Code != http.StatusBadRequest || calls.Load() != before {
+					t.Fatalf("unlisted package reached a model or was not rejected: %d %s", rec.Code, rec.Body)
+				}
+				return
+			}
+			var result companyDraft
+			if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &result) != nil ||
+				result.Package != id || result.HistoryID == "" || calls.Load() != before+1 ||
+				(result.Positioning != "") != (id == companyStrategist) ||
+				(len(result.Plan) == 3) != (id == companyPlanner) ||
+				(result.Draft != nil) != (id == companyCopywriter) {
+				t.Fatalf("unexpected standalone result: %d %s", rec.Code, rec.Body)
+			}
+		})
 	}
 }
 

@@ -21,6 +21,10 @@ const (
 	companyRunLimit   = 4 * time.Minute
 	companyCacheTTL   = time.Hour
 	companyCacheSize  = 16
+	companyStrategist = "strategist"
+	companyPlanner    = "launch-planner"
+	companyCopywriter = "website-copywriter"
+	companyBundle     = "company-builder"
 )
 
 type companyAgents struct {
@@ -38,14 +42,17 @@ type companySnapshot struct {
 }
 
 type companyDraft struct {
-	Draft     deploymentRequest `json:"draft"`
-	Plan      []string          `json:"plan"`
-	HistoryID string            `json:"historyId"`
+	Draft       *deploymentRequest `json:"draft,omitempty"`
+	Plan        []string           `json:"plan,omitempty"`
+	Positioning string             `json:"positioning,omitempty"`
+	Package     string             `json:"package"`
+	HistoryID   string             `json:"historyId"`
 }
 
 type companyPrompt struct {
 	Prompt    string `json:"prompt"`
 	HistoryID string `json:"historyId"`
+	Package   string `json:"package"`
 }
 
 func newCompanyAgents(endpoint string, models [3]string) *companyAgents {
@@ -129,7 +136,7 @@ func companyText(value string, max int) bool {
 }
 
 func (a *companyAgents) generate(ctx context.Context, prompt companyPrompt, previous companySnapshot) (companySnapshot, error) {
-	next := companySnapshot{brief: prompt.Prompt}
+	next := companySnapshot{brief: prompt.Prompt, result: companyDraft{Package: prompt.Package, HistoryID: rand.Text()}}
 	input := map[string]any{"brief": next.brief}
 	if prompt.HistoryID != "" {
 		next.brief, next.revision = previous.brief, prompt.Prompt
@@ -137,35 +144,68 @@ func (a *companyAgents) generate(ctx context.Context, prompt companyPrompt, prev
 		input["previousRevision"], input["previousStrategy"] = previous.revision, previous.strategy
 		input["previousPlan"], input["previousWebsite"] = previous.result.Plan, previous.result.Draft
 	}
+	if prompt.Package == companyBundle || prompt.Package == companyStrategist {
+		positioning, err := a.positionCompany(ctx, input)
+		if err != nil {
+			return next, fmt.Errorf("strategy agent: %w", err)
+		}
+		next.strategy = positioning
+		input["strategy"] = positioning
+		if prompt.Package == companyStrategist {
+			next.result.Positioning = positioning
+		}
+	}
+	if prompt.Package == companyBundle || prompt.Package == companyPlanner {
+		plan, err := a.planCompanyLaunch(ctx, input)
+		if err != nil {
+			return next, fmt.Errorf("launch agent: %w", err)
+		}
+		next.result.Plan = plan
+		input["launchPlan"] = plan
+	}
+	if prompt.Package == companyBundle || prompt.Package == companyCopywriter {
+		draft, err := a.writeCompanySite(ctx, input)
+		if err != nil {
+			return next, fmt.Errorf("website agent: %w", err)
+		}
+		next.result.Draft = &draft
+	}
+	return next, nil
+}
+
+func (a *companyAgents) positionCompany(ctx context.Context, input map[string]any) (string, error) {
 	var strategy struct {
 		Positioning string `json:"positioning"`
 	}
 	if err := a.chat(ctx, a.models[0], `You are a company strategist. Identify the customer, problem, offer and differentiator. Output {"positioning":"plain text, at most 1000 bytes"}.`, input, &strategy); err != nil {
-		return next, fmt.Errorf("strategy agent: %w", err)
+		return "", err
 	}
 	if !companyText(strategy.Positioning, 1000) {
-		return next, errors.New("strategy agent returned invalid positioning")
+		return "", errors.New("invalid positioning")
 	}
-	next.strategy = strings.TrimSpace(strategy.Positioning)
-	input["strategy"] = next.strategy
+	return strings.TrimSpace(strategy.Positioning), nil
+}
 
+func (a *companyAgents) planCompanyLaunch(ctx context.Context, input map[string]any) ([]string, error) {
 	var launch struct {
 		Plan []string `json:"plan"`
 	}
-	if err := a.chat(ctx, a.models[1], `You are a launch planner. Use the strategist's work to propose 3-5 actionable first steps covering validation, outreach, and a measurable launch checkpoint. Output {"plan":["plain text step, at most 350 bytes"]}.`, input, &launch); err != nil {
-		return next, fmt.Errorf("launch agent: %w", err)
+	if err := a.chat(ctx, a.models[1], `You are a launch planner. Use the company brief and any strategist handoff to propose 3-5 actionable first steps covering validation, outreach, and a measurable launch checkpoint. Output {"plan":["plain text step, at most 350 bytes"]}.`, input, &launch); err != nil {
+		return nil, err
 	}
 	if len(launch.Plan) < 3 || len(launch.Plan) > 5 {
-		return next, errors.New("launch agent returned an invalid number of steps")
+		return nil, errors.New("invalid number of steps")
 	}
 	for i, step := range launch.Plan {
 		if !companyText(step, 350) {
-			return next, errors.New("launch agent returned an invalid step")
+			return nil, errors.New("invalid step")
 		}
 		launch.Plan[i] = strings.TrimSpace(step)
 	}
-	input["launchPlan"] = launch.Plan
+	return launch.Plan, nil
+}
 
+func (a *companyAgents) writeCompanySite(ctx context.Context, input map[string]any) (deploymentRequest, error) {
 	var site struct {
 		Name   string `json:"name"`
 		Style  string `json:"style"`
@@ -174,12 +214,12 @@ func (a *companyAgents) generate(ctx context.Context, prompt companyPrompt, prev
 			Text string `json:"text"`
 		} `json:"blocks"`
 	}
-	if err := a.chat(ctx, a.models[2], `You are a website copywriter. Use the strategy and launch plan to write an editable landing page, not HTML or Markdown. Output {"name":"company name, at most 80 bytes","style":"classic|modern|warm|bold","blocks":[{"type":"heading|text","text":"plain text"}]}. Write 2-6 blocks starting with a heading and followed by a text block. Headings are at most 80 bytes, text blocks at most 600 bytes. Do not include links, payments, or forms.`, input, &site); err != nil {
-		return next, fmt.Errorf("website agent: %w", err)
+	if err := a.chat(ctx, a.models[2], `You are a website copywriter. Use the company brief and any strategy and launch plan handoffs to write an editable landing page, not HTML or Markdown. Output {"name":"company name, at most 80 bytes","style":"classic|modern|warm|bold","blocks":[{"type":"heading|text","text":"plain text"}]}. Write 2-6 blocks starting with a heading and followed by a text block. Headings are at most 80 bytes, text blocks at most 600 bytes. Do not include links, payments, or forms.`, input, &site); err != nil {
+		return deploymentRequest{}, err
 	}
 	if !companyText(site.Name, 80) || site.Style == "" || len(site.Blocks) < 2 ||
 		len(site.Blocks) > 6 || site.Blocks[0].Type != "heading" || site.Blocks[1].Type != "text" {
-		return next, errors.New("website agent returned an invalid draft")
+		return deploymentRequest{}, errors.New("invalid draft")
 	}
 	name := strings.TrimSpace(site.Name)
 	draft := deploymentRequest{Name: name, BusinessName: name, Template: "builder", Style: site.Style, Region: "us-west-2", ListTitle: "Services"}
@@ -190,23 +230,22 @@ func (a *companyAgents) generate(ctx context.Context, prompt companyPrompt, prev
 			size, limit = "large", 80
 		case "text":
 		default:
-			return next, errors.New("website agent returned an unsupported block")
+			return deploymentRequest{}, errors.New("unsupported block")
 		}
 		if !companyText(block.Text, limit) {
-			return next, errors.New("website agent returned invalid block text")
+			return deploymentRequest{}, errors.New("invalid block text")
 		}
 		draft.Blocks = append(draft.Blocks, pageBlock{
 			ID: fmt.Sprintf("company-%d", i+1), Type: block.Type, Text: strings.TrimSpace(block.Text), Align: "left", Size: size,
 		})
 	}
 	if err := validateBuilderDraft(draft); err != nil {
-		return next, fmt.Errorf("website agent: %w", err)
+		return deploymentRequest{}, err
 	}
 	if err := validatePageBlocks(draft.Blocks); err != nil {
-		return next, fmt.Errorf("website agent: %w", err)
+		return deploymentRequest{}, err
 	}
-	next.result = companyDraft{Draft: draft, Plan: launch.Plan, HistoryID: rand.Text()}
-	return next, nil
+	return draft, nil
 }
 
 func (a *companyAgents) cached(owner string, now time.Time) (companySnapshot, bool) {
@@ -288,6 +327,19 @@ func (w *deploymentWorker) companyAgentRoute(rw http.ResponseWriter, r *http.Req
 		builderJSON(rw, http.StatusOK, nil)
 		return
 	}
+	if input.Package == "" {
+		input.Package = companyBundle
+	}
+	switch input.Package {
+	case companyBundle, companyStrategist, companyPlanner, companyCopywriter:
+	default:
+		jsonError(rw, 400, "invalid_company_package", "Choose a supported Company Agents package.")
+		return
+	}
+	if input.HistoryID != "" && input.Package != previous.result.Package {
+		jsonError(rw, 409, "company_package_changed", "Clear company history before switching packages.")
+		return
+	}
 	input.Prompt = strings.TrimSpace(input.Prompt)
 	if !companyText(input.Prompt, 1200) {
 		jsonError(rw, 400, "invalid_company_prompt", "Enter a company brief or revision of up to 1,200 UTF-8 bytes.")
@@ -307,7 +359,7 @@ func (w *deploymentWorker) companyAgentRoute(rw http.ResponseWriter, r *http.Req
 	}
 	if err != nil {
 		log.Printf("company agents failed: %v", err)
-		jsonError(rw, 502, "company_agents_failed", "Company agents could not produce a valid draft. Check the local Ollama models and try again.")
+		jsonError(rw, 502, "company_agents_failed", "Company agents could not produce a valid result. Check the local Ollama models and try again.")
 		return
 	}
 	a.save(owner, next, time.Now())
