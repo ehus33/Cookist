@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Authentication, PrelaunchSignup } from './Authentication';
+import { authReturnPath, Authentication, PrelaunchSignup } from './Authentication';
 import { PrelaunchWaitlist } from '../launch/PrelaunchWaitlist';
 
 const mocks = vi.hoisted(() => {
@@ -156,6 +156,19 @@ describe('Cognito authentication', () => {
     render(<Authentication />);
     fireEvent.click(await screen.findByRole('button', { name: 'Sign in or sign up' }));
     expect(mocks.signinRedirect).toHaveBeenCalledWith({ state: path });
+  });
+
+  it('carries the money account page through sign-in', async () => {
+    window.history.replaceState(null, '', '/money');
+    render(<Authentication />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in or sign up' }));
+    expect(mocks.signinRedirect).toHaveBeenCalledWith({ state: '/money' });
+  });
+
+  it('restores only supported app routes from authentication state', () => {
+    expect(authReturnPath('/money')).toBe('/money');
+    expect(authReturnPath(`/deployments/${'a'.repeat(32)}/launch`)).toBe(`/deployments/${'a'.repeat(32)}/launch`);
+    expect(authReturnPath('https://example.com')).toBe('/');
   });
 
   it('opens the app only after the backend validates the access token', async () => {

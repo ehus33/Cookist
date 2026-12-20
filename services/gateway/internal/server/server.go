@@ -50,6 +50,7 @@ func newGateway(coreURL, webDist string, origins []string, deployments *deployme
 	if err != nil {
 		return nil, err
 	}
+	moneyAccounts := newMoneyAccountService(coreURL, nil)
 	allowed := map[string]bool{}
 	for _, origin := range origins {
 		allowed[strings.TrimSpace(origin)] = true
@@ -150,6 +151,10 @@ func newGateway(coreURL, webDist string, origins []string, deployments *deployme
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
+			if r.URL.Path == "/api/money/account" {
+				moneyAccounts.route(w, r)
+				return
+			}
 			if r.URL.Path == workspaceFeedbackPath && deployments == nil {
 				jsonError(w, 503, "feedback_unavailable", "Workspace feedback is not configured on this server.")
 				return
