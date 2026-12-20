@@ -195,6 +195,25 @@ This change does not deploy, enable live Stripe payments or restore the newer
 dynamic-database source. Database cost attribution and usage-billing readiness
 remain separate prerequisites, not something this feature model bypasses.
 
+## Savings account and subscription funding (partner-gated)
+
+The authenticated workspace includes the account-availability entry point and
+provider-neutral backend boundary for a future savings-account integration.
+Until a bank/fintech partner and its approved account, transfer, interest, and
+subscription-settlement flows are configured, the endpoint reports
+`not_configured`. No account is opened, no customer money is accepted or moved,
+and no balance or interest is simulated. Deposits, withdrawals, and autopay are
+not enabled. A future integration must use partner-confirmed balances and
+settlement events; it must not grant subscription access for an initiated or
+pending payment. Interest-only autopay should be the default, with any use of
+principal requiring the customer's explicit choice.
+
+The authenticated `GET /api/money/account` endpoint reports account availability.
+It is a read-only status endpoint; it does not create an account or initiate any
+financial transaction. The `/money` page describes planned one-time ACH deposits
+and optional scheduled deposits; those controls are disabled until a partner is
+connected. Roolinx does not collect external-bank credentials.
+
 ## Custom domains (operator-assisted pilot)
 
 Set `COOKIST_CUSTOM_DOMAINS_ENABLED=true` on a test gateway with deployments

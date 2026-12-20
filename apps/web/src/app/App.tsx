@@ -16,6 +16,7 @@ import type { PageBlock } from '../features/builder/pageBlocks';
 import { demoHandoffKey, isSiteStyle, readPortableDesign, siteStarters, type PortableDesign, type SiteStyle } from '../features/builder/siteStarters';
 import '../../../../services/gateway/assets/site_styles.css';
 import { SiteBilling, SiteBillingAccounts } from '../features/billing/SiteBilling';
+import { MoneyAccount } from '../features/money/MoneyAccount';
 import { SiteDomain } from '../features/domains/SiteDomain';
 import { DeploymentAlerts, deploymentAnchor, type AlertDeployment } from '../features/deployments/DeploymentAlerts';
 import { DeploymentCity } from '../features/deployments/DeploymentCity';
@@ -192,6 +193,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   const usesProducts = template === 'storefront' || (template === 'builder' && blocks.some(block => block.type === 'products'));
   const visibleDeployments = loadedActor === authenticatedSession?.actorId ? deployments : [];
   const launchId = launchDeploymentId(location.pathname);
+  const moneyAccountPage = location.pathname === '/money';
   const launchSite = currentAccess?.canDelete ? visibleDeployments.find(site => site.id === launchId) : undefined;
   const newDeploymentButton = useRef<HTMLButtonElement>(null);
   const requestVersion = useRef(0);
@@ -256,7 +258,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     setTemplate('blank');
     setSiteStyle('classic');
     setRegion('us-west-2');
-    if (!authenticatedSession) return;
+    if (!authenticatedSession || moneyAccountPage) return;
     const session = authenticatedSession;
     const controller = new AbortController();
     let loading = false;
@@ -295,7 +297,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     void load();
     const timer = window.setInterval(() => { void load(); }, 5000);
     return () => { sessionVersion.current++; controller.abort(); window.clearInterval(timer); };
-  }, [authenticatedSession]);
+  }, [authenticatedSession, moneyAccountPage]);
 
   function recordAwsBlock(error: unknown) {
     if (!canCheckAws || !(error instanceof ApiError)) return false;
@@ -636,7 +638,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   const cityDeleteTarget = deploymentView === 'city' && currentAccess?.canDelete &&
     deleteTarget && deleteTarget.id === selectedCitySite?.id ? deleteTarget : null;
 
-  return <main className={`workspace${creating && template === 'builder' ? ' has-page-builder' : ''}${!launchId && deploymentView === 'city' ? ' has-city-view' : ''}`}>
+  return <main className={`workspace${creating && template === 'builder' ? ' has-page-builder' : ''}${!moneyAccountPage && !launchId && deploymentView === 'city' ? ' has-city-view' : ''}${moneyAccountPage ? ' has-money-page' : ''}`}>
     <header>
       <div className="workspace-brand">
         <img src="/roolinx-mascot.svg" width={64} height={64} alt="Roolinx catgirl mascot" />
@@ -647,9 +649,18 @@ export function App({ authenticatedSession, onSignOut, authError }: {
       </div>
       {authenticatedSession && <button type="button" onClick={onSignOut}>Sign out</button>}
     </header>
-    <p><a className="app-action-link" href={companyMarketplacePath}>Company Agents marketplace <span aria-hidden="true">&rarr;</span></a></p>
+    <p>
+      <a className="app-action-link" href={companyMarketplacePath}>Company Agents marketplace <span aria-hidden="true">&rarr;</span></a>
+      {authenticatedSession && <> <a className="app-action-link" href="/money">Savings and subscription payments</a></>}
+    </p>
     {authError && <p className="error" role="alert">{authError}</p>}
-    {launchId ? <section className="launch-report-page">
+    {moneyAccountPage ? authenticatedSession
+      ? <MoneyAccount key={`money:${authenticatedSession.actorId}`} session={authenticatedSession} />
+      : <section aria-label="Savings and subscription payments">
+        <h2>Savings and subscription payments</h2>
+        <p>Sign in to check account availability.</p>
+      </section>
+      : launchId ? <section className="launch-report-page">
       <a className="launch-back" href="/"><span aria-hidden="true">&larr;</span> Back to deployments</a>
       <h2>{launchSite ? `Launch analytics for ${launchSite.name}` : 'Launch analytics'}</h2>
       {!authenticatedSession ? <p>Sign in with an authorized account to view launch analytics.</p>

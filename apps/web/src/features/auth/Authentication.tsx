@@ -35,6 +35,11 @@ function readConfig() {
   catch (error) { return { value: null, error: errorMessage(error) }; }
 }
 
+export function authReturnPath(state: unknown): string {
+  const id = launchDeploymentId(state);
+  return id ? deploymentLaunchPath(id) : state === '/money' ? '/money' : '/';
+}
+
 function isSignupEnabled() {
   return import.meta.env.VITE_COGNITO_SIGNUP_ENABLED === 'true';
 }
@@ -99,8 +104,7 @@ export function Authentication() {
   const signupEnabled = isSignupEnabled();
   const [startup] = useState(() => manager && (location.pathname === '/auth/callback'
     ? (callback ??= manager.signinRedirectCallback().then(user => {
-      const id = launchDeploymentId(user.state);
-      history.replaceState(null, '', id ? deploymentLaunchPath(id) : '/');
+      history.replaceState(null, '', authReturnPath(user.state));
       return user;
     }, cause => {
       history.replaceState(null, '', '/');
@@ -164,8 +168,8 @@ export function Authentication() {
   function signIn() {
     setSignupOpen(false);
     setError('');
-    const id = launchDeploymentId(location.pathname);
-    const request = id ? manager?.signinRedirect({ state: deploymentLaunchPath(id) }) : manager?.signinRedirect();
+    const returnPath = authReturnPath(location.pathname);
+    const request = returnPath !== '/' ? manager?.signinRedirect({ state: returnPath }) : manager?.signinRedirect();
     void request?.catch(cause => setError(errorMessage(cause)));
   }
 
