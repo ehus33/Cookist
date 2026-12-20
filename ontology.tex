@@ -1,0 +1,373 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{hyperref}
+
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}[section]
+\newtheorem{example}{Example}[section]
+\newtheorem{principle}{Principle}[section]
+
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}[section]
+
+\title{Domain Ontology and Product State of Roolinx}
+\author{Machi}
+\date{Repository status: 13 December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This document describes the domain concepts and product boundaries represented
+by the current Roolinx repository. Roolinx is a prelaunch cloud deployment
+workspace by Machi: users prepare small business websites, optionally publish
+them as static sites, and manage related drafts, subscriptions, forms, and
+reviews. The repository retains the historical name Cookist in code and
+technical identifiers. This is a descriptive model of the current product,
+not a claim that the software implements a general-purpose ontology, reasoning
+engine, or event-sourced audit system.
+\end{abstract}
+
+\section{Scope and current status}
+
+The application is a web workspace backed by a Go gateway and a small Kotlin
+identity service. The Android and iOS applications are launch/countdown shells
+that open the web workspace; they are not native deployment managers. The
+hosted site is publicly reachable as a prelaunch experience. Workspace access
+is authenticated, while the landing page and waitlist are public. The hosted
+deployment configuration is operator-controlled and capped at four sites.
+Managed deployment, per-site billing, custom domains, email, and other optional
+capabilities depend on configuration and are not universally enabled.
+
+The default container configuration disables deployments. A working
+configuration check is not proof that a Terraform apply, a billing purchase,
+or a complete production rollout has occurred. The model below distinguishes
+product concepts from optional or operator-assisted behavior.
+
+\subsection{What this document does not specify}
+
+\begin{itemize}[leftmargin=*]
+    \item It is not a manufacturing, MRP, inventory, or restaurant-operations
+    ontology.
+    \item It does not define a universal claim/provenance graph, formal
+    deduction, or a requirement that every action have a decision trace.
+    \item It is not a database schema. Persistence is distributed across
+    service state files, Stripe, AWS resources, and browser-local preferences.
+    \item It does not promise that every listed capability is enabled in the
+    hosted prelaunch environment.
+\end{itemize}
+
+\section{Product boundary}
+
+\begin{definition}[Roolinx workspace]
+The Roolinx workspace is the authenticated web application through which an
+actor can, subject to configuration and authorization, create and edit a site
+design, manage deployment records, inspect site activity, and manage
+organization-scoped resources.
+\end{definition}
+
+\begin{definition}[Published site]
+A published site is a public static website provisioned through the deployment
+worker. The described deployment target is a CloudFront distribution backed by
+a private S3 bucket. Visitors use the public site URL; they do not need a
+Roolinx workspace account.
+\end{definition}
+
+\begin{remark}
+The storefront integration uses seller-owned Stripe Payment Links. Roolinx does
+not process a store's product payments, maintain inventory, provide a cart, or
+manage order fulfillment. Any Roolinx subscription for hosting or add-ons is a
+separate billing relationship.
+\end{remark}
+
+\section{Core entities}
+
+\begin{definition}[Actor]
+An \emph{actor} is a verified identity accepted by the gateway. In the
+Cognito-backed flow, the identity service returns a stable identifier derived
+from the identity-provider issuer and subject. The identifier is used for
+authorization; it is not itself a profile containing a person's name or email.
+\end{definition}
+
+\begin{definition}[Organization]
+An \emph{organization}, also called a tenant in service state, is the access
+boundary for deployments and related workspace data. A membership relates an
+actor to an organization and assigns a role.
+\end{definition}
+
+\begin{definition}[Membership and role]
+A membership is a pair \((u,o)\) with actor \(u\) and organization \(o\),
+augmented by one of the configured roles:
+\[
+\mathsf{Role} =
+\{\mathsf{customer\_admin},\mathsf{deployer},\mathsf{viewer},
+\mathsf{platform\_owner}\}.
+\]
+The platform-owner role is a platform-level exemption; the other roles are
+organization memberships. Administrators manage billing and organization
+access; deployers can perform permitted site operations; viewers are
+read-oriented.
+\end{definition}
+
+\begin{definition}[Site design]
+A \emph{site design} is editable content and presentation information for a
+prospective or existing published site. It can include a template, visual
+style, page blocks, product details, region, and a deployment target. A saved
+draft is private workspace state and does not by itself create or update a
+public site.
+\end{definition}
+
+\begin{definition}[Page block]
+A page block is one typed element in a builder design. Supported kinds include
+headings, text, buttons, images, dividers, spacers, product catalogs, contact
+forms, and waitlist forms. The server validates block types and bounded fields;
+image and button destinations must be safe HTTPS URLs. A page may contain at
+most one product catalog and at most forty elements.
+\end{definition}
+
+\begin{definition}[Deployment]
+A \emph{deployment} is an organization-owned site resource with an identifier,
+name, region, lifecycle status, and, when ready, a public URL. A deployment
+records its owning tenant and creator. Access checks prevent a member from
+operating on another tenant's deployment.
+\end{definition}
+
+\begin{definition}[Publish revision]
+A \emph{publish revision} is a successful version of a builder site's
+published design. The service retains a bounded history (the latest ten
+successful builder publishes). Restoring an older revision publishes it as a
+new version; it does not roll back billing, infrastructure identity, leads,
+analytics, or saved account drafts.
+\end{definition}
+
+\begin{definition}[Lead submission]
+A \emph{lead submission} is data submitted through a published contact or
+waitlist form. It can contain a name, email, message, consent, form kind, and
+optional campaign attribution. Authorized organization managers can view or
+delete stored submissions. These forms do not, by themselves, create a CRM
+record or subscribe a person to a mailing service.
+\end{definition}
+
+\begin{definition}[Preview and review]
+A \emph{preview} is a time-limited, read-only rendering of unsaved design
+content. A \emph{client review} is an explicitly enabled preview mode that
+allows a link holder to comment, approve, or download a design. A link is a
+bearer capability, not identity verification; it can be revoked and expires
+after 24 hours.
+\end{definition}
+
+\section{Relations}
+
+The following typed relations summarize the principal associations. They
+describe product meaning rather than prescribe physical tables.
+\[
+\begin{aligned}
+  &\mathsf{memberOf} : \mathsf{Actor}\times\mathsf{Organization}
+       \to \mathsf{Role},\\
+  &\mathsf{owns} : \mathsf{Organization}\times\mathsf{Deployment},\\
+  &\mathsf{hasDesign} : \mathsf{Deployment}\times\mathsf{SiteDesign},\\
+  &\mathsf{contains} : \mathsf{SiteDesign}\times\mathsf{PageBlock},\\
+  &\mathsf{publishesAs} : \mathsf{SiteDesign}\times\mathsf{Deployment},\\
+  &\mathsf{hasRevision} : \mathsf{Deployment}\times\mathsf{PublishRevision},\\
+  &\mathsf{submittedTo} : \mathsf{LeadSubmission}\times\mathsf{Deployment},\\
+  &\mathsf{createdBy} : \mathsf{Deployment}\times\mathsf{Actor}.
+\end{aligned}
+\]
+
+\begin{remark}
+Some relationships are conditional. For example, a draft may have no
+deployment target, a builder deployment may have a saved design, and a
+published form may have submissions. The conceptual model does not imply that
+all sites have every feature.
+\end{remark}
+
+\section{Design and deployment lifecycle}
+
+\subsection{Designs}
+
+The workspace provides starter content and templates for blank sites, simple
+business listings, storefronts, and visual-builder pages. Visual styles affect
+presentation rather than entitlement. Starter content is editable and should
+be replaced before publishing. An in-browser sample editor can be used without
+an account; its changes remain in the browser until the user signs in and
+explicitly saves a draft.
+
+Account drafts are explicitly saved, loaded, and deleted. A draft can be
+incomplete and can retain the edit target for an existing site. Previewing a
+design does not publish it. Ordinary preview disables actions such as form
+submission and checkout; client review is opt-in.
+
+\subsection{Deployments}
+
+The deployment lifecycle includes the service statuses
+\[
+\mathsf{DeploymentStatus} =
+\{\mathsf{running},\mathsf{ready},\mathsf{failed},
+\mathsf{deleting},\mathsf{cleanup\_failed}\}.
+\]
+These statuses describe asynchronous creation, a usable site, and cleanup
+outcomes; they are not a guarantee of application-level uptime. Deployment
+creation is available only when the worker is configured and authorization,
+quota, and applicable payment checks allow it. The hosted prelaunch
+configuration uses a four-deployment cap.
+
+Existing builder sites can be edited only when the site is ready and its
+structured design is available. Updates and restores use a reviewed
+Terraform plan restricted to updating the existing published object in place.
+They are not general infrastructure-editing facilities. Failures are reported;
+uncertain infrastructure outcomes may require operator recovery.
+
+\begin{principle}[Public access is explicit]
+A ready site's CloudFront URL is public. Workspace authentication does not
+make published pages private. Operators and site owners must account for
+public visibility, form data, and ongoing AWS resource costs.
+\end{principle}
+
+\section{Billing and commercial boundaries}
+
+\subsection{Workspace access and legacy billing}
+
+Access to deployment operations is controlled by organization membership,
+role, subscription state, deployment limits, and platform-owner or local-mode
+rules. The legacy model is an account-level recurring subscription. Existing
+subscriptions are not automatically cancelled or migrated when optional
+per-site billing is configured.
+
+\subsection{Optional per-site feature billing}
+
+When enabled, per-site feature billing reserves a stable site identifier and
+associates the purchase with one organization and one site. The configured
+package consists of monthly hosting and optional contact, waitlist, and
+catalog features. The server calculates the price and validates the active
+subscription against the site, selected features, amount, currency, and
+interval. Returning from checkout alone does not grant publishing access.
+
+The feature price model currently represented in the service is:
+\[
+\begin{aligned}
+\mathsf{monthlyCents}(f) ={}& 900\\
+ &+ \begin{cases}
+ 800 & \text{if contact and waitlist are both selected},\\
+ 500 & \text{if exactly one of contact and waitlist is selected},\\
+ 0 & \text{otherwise}
+ \end{cases}\\
+ &+ 1000\cdot\mathbf{1}_{\mathsf{catalog}(f)}.
+\end{aligned}
+\]
+These prices apply only when the corresponding product configuration is active;
+they are not an assertion that live billing is currently enabled.
+
+\begin{remark}
+Deleting AWS resources does not cancel a subscription. Cancelling a subscription
+does not automatically unpublish a public site or destroy AWS resources.
+Provisioning, subscription billing, and resource cleanup are distinct
+lifecycles and may require separate operator action.
+\end{remark}
+
+\subsection{Store payments}
+
+Product offers in a storefront contain a display name, optional description,
+display price, and seller-owned Stripe Payment Link. The link opens the
+seller's checkout and is separate from any Roolinx hosting subscription.
+Roolinx does not verify inventory, fulfill orders, or control the seller's
+payment account.
+
+\section{Forms, analytics, and domains}
+
+\subsection{Forms and leads}
+
+Contact and waitlist blocks render forms on published sites. Submission is
+limited to ready sites and validated against the published site's CloudFront
+origin or an approved custom-domain origin.
+Submissions require explicit contact consent and are bounded in size and rate;
+the inbox has a finite capacity. Preview forms are disabled. Optional waitlist
+email behavior requires separate configuration and explicit visitor opt-in.
+
+Basic launch analytics record public page views when configured. Campaign links
+can attribute traffic and resulting submissions. These functions are not a
+general analytics platform, marketing automation suite, or guarantee of
+complete visitor measurement.
+
+\subsection{Custom domains}
+
+Custom domains are an operator-assisted pilot, not automatic domain
+provisioning. The supported model is one DNS-only CNAME subdomain per site.
+The customer proves ownership with a TXT record; an operator provisions and
+attaches the CloudFront certificate and alias through reviewed Terraform
+changes. Apex records, proxy mode, and automated certificate or alias changes
+are outside this capability.
+
+\section{Optional workspace services}
+
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Workspace feedback}: signed-in users can submit feedback;
+    the platform owner can access the inbox. Optional receipt email is
+    separately configured and is not required to save feedback.
+    \item \textbf{Company agents}: optional, configured services can assist with
+    strategy, launch, or website content. They are not required for normal
+    design, deployment, or publishing.
+    \item \textbf{Launch waitlist}: a public prelaunch signup separate from
+    site-level waitlist forms and their submissions.
+    \item \textbf{Native shells}: Android and iOS present launch information and
+    offer to open the web workspace; they do not implement the web workspace's
+    domain entities or workflows natively.
+\end{itemize}
+
+\section{Authorization and invariants}
+
+The following invariants capture behavior represented in the current services:
+\begin{enumerate}[leftmargin=*]
+    \item A deployment belongs to one tenant; organization roles govern access
+    to that tenant's deployments.
+    \item A viewer cannot create or delete deployments. Billing actions are
+    restricted to the organization administrator.
+    \item Deployment creation is gated by worker configuration, access policy,
+    applicable subscription or site entitlement, and the deployment limit.
+    Authorized cleanup remains possible when a subscription is inactive.
+    \item A published design cannot enable unpurchased contact, waitlist, or
+    catalog features. The server, not browser-supplied prices or customer
+    identifiers, determines entitlement and package price.
+    \item Only a ready site at its CloudFront origin or approved custom-domain
+    origin accepts real form submissions. Preview content is read-only and does
+    not write public leads.
+    \item A preview or review link grants access to its snapshot to anyone who
+    holds it until expiry or revocation; it is not proof of the recipient's
+    identity.
+    \item Resource deletion, subscription cancellation, domain DNS changes,
+    and public-site availability are related but non-atomic operations.
+\end{enumerate}
+
+\section{Status vocabulary}
+
+Use the following distinctions when describing product capability:
+\begin{description}[leftmargin=2.2cm,style=nextline]
+    \item[Implemented] Behavior present in the repository and exercised by
+    code or tests. This alone does not imply it is enabled in the hosted
+    environment.
+    \item[Configuration-gated] Behavior available only when its required
+    environment, credentials, service, and permissions are configured.
+    \item[Operator-assisted] Behavior that requires an operator to perform or
+    review an external action, such as a custom-domain certificate change.
+    \item[Prelaunch] Current hosted product status. The public prelaunch site
+    and workspace are not equivalent to a general production launch.
+    \item[Not provided] Capabilities outside this product boundary, including
+    order fulfillment, inventory management, a general CRM, automated custom
+    domain provisioning, and native mobile workspace parity.
+\end{description}
+
+\section{Summary}
+
+Roolinx is a web-based site-design and deployment workspace, not a
+manufacturing knowledge system. Its central domain is the relationship among
+actors, organizations, site designs, deployments, published revisions,
+site-level features, and visitor submissions. The repository includes
+meaningful implementation and tests, while hosted availability and commercial
+behavior remain dependent on configuration and operator procedures. This
+ontology is therefore a bounded description of the current product and its
+explicit limitations, rather than a specification of hypothetical future
+capabilities.
+
+\end{document}
