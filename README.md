@@ -944,6 +944,15 @@ The Glaucous Zipline sandbox destination now uses
 `https://trymachi.com/api/billing/webhook`. Stripe recorded HTTP 204 for a
 signed `invoice.paid` redelivery through the public edge. This verifies sandbox
 delivery only; live payments are not enabled.
+On December 21, 2026, Stripe automatically retried a sandbox `invoice.paid`
+delivery after an HTTP 503 and received HTTP 204 at this endpoint. The event
+came from an isolated Checkout test, not a production billing account; the 204
+does not establish that production customer access was updated.
+
+On the same date, a completed encrypted worker snapshot was used to create an
+encrypted, unattached EBS volume, which reached the available state and was then
+deleted. This verifies volume creation only, not filesystem integrity or an
+application restore. A separate isolated restore rehearsal is still required.
 
 Stage and verify the edge before replacing the apex `A` record at the DNS
 provider with a stable public address. Preserve mail and verification records.
