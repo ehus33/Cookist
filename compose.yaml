@@ -58,6 +58,7 @@ services:
     depends_on: [core]
     ports: ["127.0.0.1:${COOKIST_HOST_PORT:-8080}:8080"]
     volumes: ["deployment-state:/app/deployments"]
+    stop_grace_period: 95m
     restart: unless-stopped
 
 volumes:

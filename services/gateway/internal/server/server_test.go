@@ -1,14 +1,109 @@
 package server
 
 import (
+	"context"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestShutdownWaitsForRequestsAndDeploymentJobs(t *testing.T) {
+	worker, _ := testWorker(t)
+	handlerStarted := make(chan struct{})
+	releaseHandler := make(chan struct{})
+	jobStarted := make(chan struct{})
+	releaseJob := make(chan struct{})
+	shuttingDown := make(chan struct{})
+	defer func() {
+		select {
+		case <-releaseHandler:
+		default:
+			close(releaseHandler)
+		}
+		select {
+		case <-releaseJob:
+		default:
+			close(releaseJob)
+		}
+	}()
+	worker.execute = func(_ context.Context, _ string, _ io.Writer, args ...string) ([]byte, error) {
+		switch args[0] {
+		case "init":
+			close(jobStarted)
+			<-releaseJob
+		case "output":
+			return []byte("https://example.cloudfront.net"), nil
+		}
+		return nil, nil
+	}
+	server := &http.Server{Handler: http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		close(handlerStarted)
+		<-releaseHandler
+		worker.ServeHTTP(rw, r)
+	})}
+	server.RegisterOnShutdown(func() { close(shuttingDown) })
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stopped := make(chan error, 1)
+	go func() { stopped <- serveUntilShutdown(ctx, server, listener, worker) }()
+	response := make(chan error, 1)
+	go func() {
+		req, err := http.NewRequest(http.MethodPost, "http://"+listener.Addr().String()+"/api/deployments",
+			strings.NewReader(`{"name":"Site","region":"us-west-2","template":"blank"}`))
+		if err == nil {
+			req.Header.Set("Authorization", "Bearer owner")
+			var res *http.Response
+			res, err = http.DefaultClient.Do(req)
+			if err == nil {
+				res.Body.Close()
+				if res.StatusCode != http.StatusAccepted {
+					err = fmt.Errorf("deployment returned %d", res.StatusCode)
+				}
+			}
+		}
+		response <- err
+	}()
+	<-handlerStarted
+	cancel()
+	<-shuttingDown
+	close(releaseHandler)
+	<-jobStarted
+	if err := <-response; err != nil {
+		t.Fatal(err)
+	}
+	jobsDone := make(chan struct{})
+	go func() {
+		worker.jobs.Wait()
+		close(jobsDone)
+	}()
+	select {
+	case err := <-stopped:
+		t.Fatalf("server exited before deployment finished: %v", err)
+	case <-jobsDone:
+		t.Fatal("deployment job was not tracked")
+	case <-time.After(time.Second):
+	}
+	close(releaseJob)
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("server did not stop after the deployment finished")
+	}
+}
 
 func TestRoutingAndCredentialForwarding(t *testing.T) {
 	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

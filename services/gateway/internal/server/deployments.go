@@ -92,6 +92,7 @@ type deploymentWorker struct {
 	formRates                                map[string]submissionRate
 	client                                   *http.Client
 	mu                                       sync.Mutex
+	jobs                                     sync.WaitGroup
 	execute                                  func(context.Context, string, io.Writer, ...string) ([]byte, error)
 	awsAccount                               func(context.Context, string) (string, error)
 }
@@ -449,7 +450,7 @@ func (w *deploymentWorker) create(rw http.ResponseWriter, r *http.Request, acces
 		return
 	}
 	started = true
-	go w.run(dir, d)
+	w.startJob(func() { w.run(dir, d) })
 	rw.Header().Set("Content-Type", "application/json")
 	rw.Header().Set("Cache-Control", "no-store")
 	rw.WriteHeader(http.StatusAccepted)
@@ -667,11 +668,19 @@ func (w *deploymentWorker) delete(rw http.ResponseWriter, ctx context.Context, i
 		return
 	}
 	started = true
-	go w.destroy(dir, d)
+	w.startJob(func() { w.destroy(dir, d) })
 	rw.Header().Set("Content-Type", "application/json")
 	rw.Header().Set("Cache-Control", "no-store")
 	rw.WriteHeader(http.StatusAccepted)
 	_ = json.NewEncoder(rw).Encode(d)
+}
+
+func (w *deploymentWorker) startJob(job func()) {
+	w.jobs.Add(1)
+	go func() {
+		defer w.jobs.Done()
+		job()
+	}()
 }
 
 func (w *deploymentWorker) canRecoverLock(id, owner string) bool {

@@ -124,6 +124,13 @@ remains blocked until the production readiness items above are complete.
 Restoring the newer dynamic-app and actual-cost billing source remains a
 separate production deployment prerequisite.
 
+On shutdown, the current gateway stops accepting connections and waits for
+active requests and deployment jobs to finish. Compose allows 95 minutes before
+forcibly stopping the gateway, since cleanup jobs can take 90 minutes. Other
+orchestrators must provide an appropriate stop grace period. This safeguard
+applies only after this version is running; it does not drain an older release,
+guarantee completion after a forced stop, or replace a validated rollback.
+
 ### Private staging host
 
 The [staging stack](deploy/staging/stack.yaml) creates a separate EC2 instance

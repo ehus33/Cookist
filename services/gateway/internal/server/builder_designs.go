@@ -501,7 +501,9 @@ func (w *deploymentWorker) startBuilderUpdate(rw http.ResponseWriter, r *http.Re
 		return
 	}
 	started = true
-	go w.runBuilderUpdate(dir, d, variables, design, history, publishRevision{Version: next, RestoredFrom: restoredFrom, Design: req})
+	w.startJob(func() {
+		w.runBuilderUpdate(dir, d, variables, design, history, publishRevision{Version: next, RestoredFrom: restoredFrom, Design: req})
+	})
 	builderJSON(rw, http.StatusAccepted, running)
 }
 

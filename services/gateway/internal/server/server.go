@@ -409,16 +409,37 @@ func Run() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go func() {
-		<-ctx.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := server.Shutdown(ctx); err != nil {
-			log.Printf("shutdown failed: %v", err)
-		}
-	}()
-	log.Printf("Cookist gateway listening on %s", server.Addr)
-	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	listener, err := net.Listen("tcp", server.Addr)
+	if err != nil {
 		log.Fatal(err)
 	}
+	log.Printf("Cookist gateway listening on %s", server.Addr)
+	if err := serveUntilShutdown(ctx, server, listener, deployments); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func serveUntilShutdown(ctx context.Context, server *http.Server, listener net.Listener, deployments *deploymentWorker) error {
+	result := make(chan error, 1)
+	go func() { result <- server.Serve(listener) }()
+
+	var serveErr error
+	served := false
+	select {
+	case <-ctx.Done():
+	case serveErr = <-result:
+		served = true
+	}
+	// No new jobs can start once all accepted handlers have completed.
+	shutdownErr := server.Shutdown(context.Background())
+	if deployments != nil {
+		deployments.jobs.Wait()
+	}
+	if !served {
+		serveErr = <-result
+	}
+	if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+		return serveErr
+	}
+	return shutdownErr
 }
