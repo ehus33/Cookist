@@ -169,14 +169,17 @@ After successful CI on `master`, the [candidate workflow](.github/workflows/cand
 builds Linux AMD64 images with the public Cognito settings in the repository
 variables `CANDIDATE_COGNITO_ISSUER`, `CANDIDATE_COGNITO_CLIENT_ID`, and
 `CANDIDATE_COGNITO_DOMAIN`. It smoke-tests those images with deployments and
-billing disabled. It also checks synthetic waitlist data across an upgrade and
-rollback against a rebuild of `ROLLBACK_BASE_REVISION`, which must be updated
-when production changes. It then retains the images, checksum, revisions and
+billing disabled. It also checks synthetic waitlist, deployment metadata and
+cached billing access across an upgrade and rollback against a rebuild of
+`ROLLBACK_BASE_REVISION`, which must be updated when production changes. The
+deployment and billing checks use a mock identity service, dummy Stripe test
+credentials and seeded records; they do not provision sites or contact Stripe.
+It then retains the images, checksum, revisions and
 image IDs as a workflow artifact for seven days. The baseline is rebuilt, not
-the exact running production image; this test does not validate other state,
-checkout, provisioning, production configuration, or a full rollback. The
-candidate must not be promoted until those checks and the production
-prerequisites are complete.
+the exact running production image; this test does not validate other billing
+or application state, checkout, provisioning, production configuration, or a
+full rollback. The candidate must not be promoted until those checks and the
+production prerequisites are complete.
 
 GitHub's `production` environment is restricted to `master` and requires
 owner approval without administrator bypass. No workflow deploys to it yet.
