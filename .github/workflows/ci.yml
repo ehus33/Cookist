@@ -137,6 +137,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Test staging deployment and rollback
+        run: |
+          docker run --rm --network none \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/deploy/staging,target=/tests,readonly" \
+            node:24-bookworm-slim bash /tests/deploy.test.sh
       - name: Start stack and verify health
         env:
           COOKIST_AUTH_MODE: demo

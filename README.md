@@ -116,14 +116,46 @@ smoke-test `/health` and the home page. The smoke-test stack is removed after
 the run and uses the demo defaults. Actions are pinned to release commits and
 have read-only repository permissions.
 
-This workflow does **not** deploy to a persistent staging or production
-environment, publish images, use AWS credentials or enable live billing. It
-validates a Compose deployment only on the temporary GitHub runner. Automated
-host deployment still requires a separate staging target and a narrowly scoped
-deployment identity; the existing hosted worker is production and must not be
-used as staging. Production promotion remains blocked until the production
-readiness items above are complete. Restoring the newer dynamic-app and
-actual-cost billing source remains a separate deployment prerequisite.
+CI itself does **not** deploy, publish images, use AWS credentials or enable
+live billing. After a successful `master` push, the separate
+[staging workflow](.github/workflows/staging.yml) assumes a staging-only AWS
+role via GitHub OIDC and deploys to the isolated host. Production promotion
+remains blocked until the production readiness items above are complete.
+Restoring the newer dynamic-app and actual-cost billing source remains a
+separate production deployment prerequisite.
+
+### Private staging host
+
+The [staging stack](deploy/staging/stack.yaml) creates a separate EC2 instance
+with encrypted storage, no inbound security-group rules, and a dedicated
+Systems Manager role with no production deployment or billing permissions.
+It uses a public IPv4 address for outbound access; the instance, address,
+storage, and other usage incur AWS charges. It is not a production environment.
+
+The [bootstrap script](deploy/staging/bootstrap.sh) builds a specific full Git
+commit on the staging host. It enables demo authentication and disables managed
+deployments and billing; it must only be used on an isolated staging machine.
+Compose binds the app to the host's loopback interface. To access it, install
+the AWS Session Manager plugin and start a port-forwarding session using an
+authorized AWS profile and the staging stack's `InstanceId` output:
+
+```powershell
+aws ssm start-session --profile cookist --region us-west-2 --target <instance-id> --document-name AWS-StartPortForwardingSession --parameters "portNumber=8080,localPortNumber=18080"
+```
+
+Keep the session open and visit `http://localhost:18080`. The staging workflow
+rebuilds the successful CI revision on the host, checks health, and attempts to
+restore the previous images if the rollout fails. It keeps those images tagged
+`cookist-staging-rollback-gateway` and `cookist-staging-rollback-core`, with
+their source at `/opt/cookist-staging/rollback`. Stop or finish any active
+staging deployment before manually restoring them. Because staging rebuilds
+images rather than promoting the exact CI artifact, it is not proof that a
+production artifact has been validated.
+
+GitHub's `production` environment is restricted to `master` and requires
+owner approval without administrator bypass. No workflow deploys to it yet.
+Demo mode does not validate real Cognito or Stripe integration. Never enter
+real customer data or production credentials into staging.
 
 ## Workspace feedback
 

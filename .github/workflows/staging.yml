@@ -1,0 +1,69 @@
+name: Deploy staging
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cookist-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.STAGING_DEPLOY_ROLE_ARN }}
+          aws-region: us-west-2
+      - name: Deploy validated revision
+        env:
+          REVISION: ${{ github.event.workflow_run.head_sha }}
+          INSTANCE_ID: ${{ vars.STAGING_INSTANCE_ID }}
+        run: |
+          set -euo pipefail
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$INSTANCE_ID" =~ ^i-[0-9a-f]+$ ]]
+          script="$(base64 -w0 deploy/staging/deploy.sh)"
+          jq -n --arg script "$script" --arg revision "$REVISION" \
+            '{commands: ["printf %s \($script) | base64 -d > /tmp/cookist-staging-deploy.sh; bash /tmp/cookist-staging-deploy.sh \($revision)"], executionTimeout: ["3300"]}' \
+            > "$RUNNER_TEMP/staging-command.json"
+          command_id="$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript --comment "Deploy staging $REVISION" \
+            --parameters "file://$RUNNER_TEMP/staging-command.json" --timeout-seconds 3300 \
+            --query Command.CommandId --output text)"
+          for attempt in {1..330}; do
+            status="$(aws ssm list-command-invocations --command-id "$command_id" \
+              --query 'CommandInvocations[0].Status' --output text)"
+            case "$status" in
+              Success)
+                aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" \
+                  --query StandardOutputContent --output text
+                exit 0
+                ;;
+              Failed|TimedOut|Cancelled|Cancelling)
+                aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" \
+                  --query '[Status,StandardOutputContent,StandardErrorContent]' --output json
+                exit 1
+                ;;
+              Pending|InProgress|Delayed|None) sleep 10 ;;
+              *) echo "Unexpected command status: $status" >&2; exit 1 ;;
+            esac
+          done
+          echo "Staging deployment timed out: $command_id" >&2
+          exit 1
