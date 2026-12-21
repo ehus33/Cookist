@@ -1,0 +1,41 @@
+name: Build production candidate
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Build and smoke-test exact images
+        env:
+          REVISION: ${{ github.event.workflow_run.head_sha }}
+          CI_RUN_ID: ${{ github.event.workflow_run.id }}
+          CI_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          CANDIDATE_COGNITO_ISSUER: ${{ vars.CANDIDATE_COGNITO_ISSUER }}
+          CANDIDATE_COGNITO_CLIENT_ID: ${{ vars.CANDIDATE_COGNITO_CLIENT_ID }}
+          CANDIDATE_COGNITO_DOMAIN: ${{ vars.CANDIDATE_COGNITO_DOMAIN }}
+        run: bash deploy/production/build-candidate.sh
+      - name: Retain tested candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cookist-candidate-${{ github.event.workflow_run.head_sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/cookist-candidate/images.tar
+            ${{ runner.temp }}/cookist-candidate/images.sha256
+            ${{ runner.temp }}/cookist-candidate/manifest.json
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

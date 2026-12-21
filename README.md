@@ -159,6 +159,15 @@ staging deployment before manually restoring them. Because staging rebuilds
 images rather than promoting the exact CI artifact, it is not proof that a
 production artifact has been validated.
 
+After successful CI on `master`, the [candidate workflow](.github/workflows/candidate.yml)
+builds Linux AMD64 images with the public Cognito settings in the repository
+variables `CANDIDATE_COGNITO_ISSUER`, `CANDIDATE_COGNITO_CLIENT_ID`, and
+`CANDIDATE_COGNITO_DOMAIN`. It smoke-tests those images with deployments and
+billing disabled, then retains the images, checksum, revision and image IDs as
+a workflow artifact for seven days. It does not deploy or validate checkout,
+provisioning, production configuration, or rollback. The candidate must not
+be promoted until those checks and the production prerequisites are complete.
+
 GitHub's `production` environment is restricted to `master` and requires
 owner approval without administrator bypass. No workflow deploys to it yet.
 Demo mode does not validate real Cognito or Stripe integration. Never enter
