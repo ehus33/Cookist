@@ -131,6 +131,12 @@ orchestrators must provide an appropriate stop grace period. This safeguard
 applies only after this version is running; it does not drain an older release,
 guarantee completion after a forced stop, or replace a validated rollback.
 
+For the first upgrade from a release without this safeguard, use an
+operator-controlled quiet window: stop new ingress, allow accepted requests to
+finish, and confirm the deployment worker and operation locks are clear before
+stopping the old gateway. The old process can exit while asynchronous work is
+still running; increasing its container stop grace period does not fix that.
+
 ### Private staging host
 
 The [staging stack](deploy/staging/stack.yaml) creates a separate EC2 instance

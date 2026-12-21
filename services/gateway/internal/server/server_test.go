@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -77,6 +78,20 @@ func TestShutdownWaitsForRequestsAndDeploymentJobs(t *testing.T) {
 	<-handlerStarted
 	cancel()
 	<-shuttingDown
+	client := &http.Client{Timeout: time.Second}
+	req, err := http.NewRequest(http.MethodGet, "http://"+listener.Addr().String()+"/health", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := client.Do(req)
+	if err == nil {
+		res.Body.Close()
+		t.Fatalf("server accepted a new request during shutdown with status %d", res.StatusCode)
+	}
+	var netErr *net.OpError
+	if !errors.As(err, &netErr) || netErr.Op != "dial" || netErr.Timeout() {
+		t.Fatalf("new connection did not fail promptly during shutdown: %v", err)
+	}
 	close(releaseHandler)
 	<-jobStarted
 	if err := <-response; err != nil {
