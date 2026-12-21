@@ -23,6 +23,7 @@ EOF
 cat > /tmp/stubs/docker <<'EOF'
 #!/usr/bin/env bash
 echo "$PWD docker $*" >> "$TEST_LOG"
+echo "allowed origins: ${ALLOWED_ORIGINS:-unset}" >> "$TEST_LOG"
 if [[ "$1" == inspect ]]; then
   echo "sha256:$4"
 elif [[ "$1" == compose ]]; then
@@ -46,6 +47,8 @@ if [[ "${TEST_HEALTH_FAIL:-0}" == 1 && "$(cat "$TEST_STATE")" == new ]]; then
 fi
 if [[ "$*" == *'/health'* ]]; then
   echo '{"status":"ok"}'
+elif [[ "$*" != *'/assets/'* ]]; then
+  echo '<script src="/assets/app.js"></script><link href="/assets/app.css">'
 fi
 EOF
 cat > /tmp/stubs/sleep <<'EOF'
@@ -64,6 +67,7 @@ reset_case() {
 reset_case
 bash /tests/deploy.sh "$new"
 [[ "$(readlink -f "$root/current")" == "$root/source-$new" ]]
+grep -q 'allowed origins: http://localhost:18080,http://127.0.0.1:18080' "$TEST_LOG"
 [[ "$(readlink -f "$root/rollback")" == "$root/source-$old" ]]
 grep -q 'image tag sha256:cookist-staging-gateway-1 cookist-staging-rollback-gateway:latest' "$TEST_LOG"
 

@@ -148,6 +148,7 @@ jobs:
           COOKIST_DEPLOYMENTS_ENABLED: "false"
           COOKIST_BILLING_ENABLED: "false"
           COOKIST_SELF_SERVICE_BILLING: "false"
+          ALLOWED_ORIGINS: http://localhost:18080,http://127.0.0.1:18080
         run: |
           set -euo pipefail
           export COMPOSE_PROJECT_NAME="cookist-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -174,4 +175,10 @@ jobs:
             exit 1
           fi
 
-          curl --fail --silent --show-error --output /dev/null http://127.0.0.1:18080/
+          origin=http://127.0.0.1:18080
+          curl --fail --silent --show-error -H "Origin: $origin" \
+            --output "$RUNNER_TEMP/cookist-home.html" http://127.0.0.1:18080/
+          css="$(grep -oE 'href="/assets/[^"]+\.css"' "$RUNNER_TEMP/cookist-home.html" | head -n 1 | cut -d'"' -f2)"
+          js="$(grep -oE 'src="/assets/[^"]+\.js"' "$RUNNER_TEMP/cookist-home.html" | head -n 1 | cut -d'"' -f2)"
+          curl --fail --silent --show-error -H "Origin: $origin" --output /dev/null "http://127.0.0.1:18080$css"
+          curl --fail --silent --show-error -H "Origin: $origin" --output /dev/null "http://127.0.0.1:18080$js"
