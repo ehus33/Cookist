@@ -111,14 +111,19 @@ http://localhost:8080. The gateway binds to loopback.
 
 [CI](.github/workflows/ci.yml) runs on pushes, pull requests and manual dispatch.
 It tests and builds the frontend with Node 24 and Yarn 1.22.22, tests/vets/builds
-the Go gateway, and then builds the gateway container to check its packaging.
-Actions are pinned to release commits and have read-only repository permissions.
+the Go gateway, and then starts the full Compose stack on an isolated runner to
+smoke-test `/health` and the home page. The smoke-test stack is removed after
+the run and uses the demo defaults. Actions are pinned to release commits and
+have read-only repository permissions.
 
-This workflow does **not** deploy, publish images, use AWS credentials or enable
-live billing. The container build uses the Dockerfile's demo-auth default and is
-only a packaging check, not a production deployment artifact. Restoring the
-newer dynamic-app and actual-cost billing source remains a separate deployment
-prerequisite.
+This workflow does **not** deploy to a persistent staging or production
+environment, publish images, use AWS credentials or enable live billing. It
+validates a Compose deployment only on the temporary GitHub runner. Automated
+host deployment still requires a separate staging target and a narrowly scoped
+deployment identity; the existing hosted worker is production and must not be
+used as staging. Production promotion remains blocked until the production
+readiness items above are complete. Restoring the newer dynamic-app and
+actual-cost billing source remains a separate deployment prerequisite.
 
 ## Workspace feedback
 

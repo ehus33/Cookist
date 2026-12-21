@@ -128,14 +128,45 @@ jobs:
       - name: Build gateway
         run: go build -o "$RUNNER_TEMP/gateway" .
 
-  container:
-    name: Gateway container build
+  compose-smoke:
+    name: Compose stack smoke test
     needs: [frontend, gateway]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Validate container packaging
-        run: docker build --file services/gateway/Dockerfile --tag cookist-gateway:ci .
+      - name: Start stack and verify health
+        env:
+          COOKIST_AUTH_MODE: demo
+          COOKIST_DEPLOYMENTS_ENABLED: "false"
+          COOKIST_BILLING_ENABLED: "false"
+          COOKIST_SELF_SERVICE_BILLING: "false"
+        run: |
+          set -euo pipefail
+          export COMPOSE_PROJECT_NAME="cookist-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          export COOKIST_HOST_PORT=18080
+          cleanup() {
+            docker compose down --volumes --remove-orphans
+          }
+          trap cleanup EXIT
+
+          docker compose up --build --detach
+          ready=false
+          for attempt in {1..60}; do
+            if curl --silent --fail http://127.0.0.1:18080/health > "$RUNNER_TEMP/cookist-health.json" \
+              && jq --exit-status '.status == "ok"' "$RUNNER_TEMP/cookist-health.json" > /dev/null; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+
+          if [[ "$ready" != true ]]; then
+            docker compose ps
+            docker compose logs --no-color
+            exit 1
+          fi
+
+          curl --fail --silent --show-error --output /dev/null http://127.0.0.1:18080/
