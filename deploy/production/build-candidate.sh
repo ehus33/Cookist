@@ -9,10 +9,12 @@ ci_run_attempt="${CI_RUN_ATTEMPT:?A successful CI run attempt is required}"
 issuer="${CANDIDATE_COGNITO_ISSUER:?A Cognito issuer is required}"
 client_id="${CANDIDATE_COGNITO_CLIENT_ID:?A Cognito client ID is required}"
 domain="${CANDIDATE_COGNITO_DOMAIN:?A Cognito domain is required}"
+rollback_baseline="${ROLLBACK_BASE_REVISION:?A rollback baseline revision is required}"
 output="${RUNNER_TEMP:?A runner temporary directory is required}/cookist-candidate"
 
 [[ "$revision" =~ ^[0-9a-f]{40}$ && "$run_id" =~ ^[0-9]+$ && "$run_attempt" =~ ^[0-9]+$ ]]
 [[ "$ci_run_id" =~ ^[0-9]+$ && "$ci_run_attempt" =~ ^[0-9]+$ ]]
+[[ "$rollback_baseline" =~ ^[0-9a-f]{40}$ ]]
 [[ "$issuer" =~ ^https://cognito-idp\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9-]+_[A-Za-z0-9]+$ ]]
 [[ "$client_id" =~ ^[A-Za-z0-9]+$ ]]
 [[ "$domain" =~ ^https://[a-z0-9-]+\.auth\.[a-z0-9-]+\.amazoncognito\.com$ ]]
@@ -86,6 +88,10 @@ grep -Fq "$client_id" "$output/app.js"
 grep -Fq "$domain" "$output/app.js"
 [[ "$(curl --silent --output /dev/null --write-out '%{http_code}' "$origin/api/me")" == 401 ]]
 
+export CANDIDATE_GATEWAY_IMAGE="$gateway"
+export CANDIDATE_CORE_IMAGE="$core"
+bash deploy/production/test-waitlist-rollback.sh
+
 gateway_id="$(docker image inspect --format '{{.Id}}' "$gateway")"
 core_id="$(docker image inspect --format '{{.Id}}' "$core")"
 docker save --output "$output/images.tar" "$gateway" "$core"
@@ -97,8 +103,9 @@ docker load --input "$output/images.tar"
   sha256sum images.tar > images.sha256
 )
 jq -n --arg revision "$revision" --arg ci_run_id "$ci_run_id" --arg ci_run_attempt "$ci_run_attempt" \
+  --arg rollback_baseline "$rollback_baseline" \
   --arg issuer "$issuer" --arg client_id "$client_id" --arg domain "$domain" \
   --arg gateway "$gateway" --arg gateway_id "$gateway_id" \
   --arg core "$core" --arg core_id "$core_id" \
-  '{revision:$revision, ciRunId:$ci_run_id, ciRunAttempt:$ci_run_attempt, platform:"linux/amd64", cognito:{issuer:$issuer,clientId:$client_id,domain:$domain,signupEnabled:false}, launchGateEnabled:true, gateway:{tag:$gateway,id:$gateway_id}, core:{tag:$core,id:$core_id}}' \
+  '{revision:$revision, ciRunId:$ci_run_id, ciRunAttempt:$ci_run_attempt, waitlistRollbackBaseline:$rollback_baseline, platform:"linux/amd64", cognito:{issuer:$issuer,clientId:$client_id,domain:$domain,signupEnabled:false}, launchGateEnabled:true, gateway:{tag:$gateway,id:$gateway_id}, core:{tag:$core,id:$core_id}}' \
   > "$output/manifest.json"

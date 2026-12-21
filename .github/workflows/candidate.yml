@@ -27,6 +27,7 @@ jobs:
           CANDIDATE_COGNITO_ISSUER: ${{ vars.CANDIDATE_COGNITO_ISSUER }}
           CANDIDATE_COGNITO_CLIENT_ID: ${{ vars.CANDIDATE_COGNITO_CLIENT_ID }}
           CANDIDATE_COGNITO_DOMAIN: ${{ vars.CANDIDATE_COGNITO_DOMAIN }}
+          ROLLBACK_BASE_REVISION: ${{ vars.ROLLBACK_BASE_REVISION }}
         run: bash deploy/production/build-candidate.sh
       - name: Retain tested candidate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
