@@ -2,11 +2,17 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { SampleSite } from '../features/builder/SampleSite';
-import { demoDraftKey, demoHandoffKey, siteStarters } from '../features/builder/siteStarters';
+import { demoDraftKey, demoHandoffKey, readPortableDesign, siteStarters } from '../features/builder/siteStarters';
 import * as apiModule from '../shared/api';
+import { defaultDynamicCollection } from '../features/builder/dynamicApps';
 
 const session = { token: 'test-token', actorId: 'owner' };
 const ownerAccess = { role: 'platform_owner', subscribed: true, paymentRequired: false, canList: true, canCreate: true, canDelete: true };
+
+it('rejects portable connected elements rather than silently dropping their configuration', () => {
+  const design = { ...siteStarters[0].design, blocks: [{ ...siteStarters[0].design.blocks[0], type: 'data-list', collection: 'requests' }] };
+  expect(() => readPortableDesign(JSON.stringify(design))).toThrow('Editable copies do not support connected data');
+});
 beforeEach(() => {
   const entries = new Map<string, string>();
   vi.stubGlobal('localStorage', {
@@ -414,6 +420,7 @@ it('loads an existing builder site and publishes changes through PATCH without c
     if (path === `/api/deployments/${id}/design`) return options?.method === 'PATCH' ? { ...site, status: 'running' } : design;
     return [site];
   });
+
   render(<App authenticatedSession={session} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Edit Startup' }));
   expect(await screen.findByText('Edit existing site')).toBeInTheDocument();
@@ -433,4 +440,55 @@ it('loads an existing builder site and publishes changes through PATCH without c
     method: 'PATCH', body: expect.objectContaining({ blocks: [expect.objectContaining({ text: 'Updated' })] }),
   })));
   expect(api).not.toHaveBeenCalledWith('/api/deployments', session, expect.objectContaining({ method: 'POST' }));
+});
+
+it('saves and publishes connected elements without changing per-site billing', async () => {
+  const id = 'a'.repeat(32);
+  const site = { id, name: 'Portal', region: 'us-west-2', status: 'ready', canEdit: true };
+  const design = { name: 'Portal', region: 'us-west-2', template: 'builder', style: 'modern', businessName: '', listTitle: '', items: '',
+    blocks: [{ id: 'intro', type: 'heading', text: 'Welcome', url: '', alt: '', align: 'left', size: 'medium' }] };
+  const api = vi.spyOn(apiModule, 'api').mockImplementation(async (path, _session, options) => {
+    if (path === '/api/deployment-access') return { ...ownerAccess, billingModel: 'site-features', dynamicEnabled: true, canUseDynamic: true };
+    if (path === `/api/deployments/${id}/design`) return options?.method === 'PATCH' ? { ...site, status: 'running' } : design;
+    if (path === '/api/builder-draft' && options?.method === 'PUT') return { draft: options.body };
+    return [site];
+  });
+  render(<App authenticatedSession={session} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit Portal' }));
+  fireEvent.click(await screen.findByLabelText('Enable data and member accounts'));
+  fireEvent.click(screen.getByRole('button', { name: 'Add Connected form' }));
+  expect(screen.getByText('Connected to Requests')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Create client review link' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+  await screen.findByText(/Draft saved to your account/);
+  const expected = { dynamic: { collections: [defaultDynamicCollection()] },
+    blocks: expect.arrayContaining([expect.objectContaining({ type: 'data-form', collection: 'requests' })]) };
+  expect(api).toHaveBeenCalledWith('/api/builder-draft', session, expect.objectContaining({ method: 'PUT', body: expect.objectContaining(expected) }));
+  fireEvent.click(screen.getByRole('button', { name: 'Publish changes' }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith(`/api/deployments/${id}/design`, session,
+    expect.objectContaining({ method: 'PATCH', body: expect.objectContaining({ ...expected, billingSiteId: id }) })));
+});
+
+it('retains existing dynamic drafts but blocks publishing when dynamic access is unavailable', async () => {
+  const id = 'b'.repeat(32);
+  const site = { id, name: 'Portal', region: 'us-west-2', status: 'ready', canEdit: true, canData: true };
+  const design = { name: 'Portal', region: 'us-west-2', template: 'builder', style: 'modern', businessName: '', listTitle: '', items: '',
+    dynamic: { collections: [defaultDynamicCollection()] },
+    blocks: [{ id: 'intro', type: 'data-list', collection: 'requests', text: 'Requests', url: '', alt: '', align: 'left', size: 'medium' }] };
+  const api = vi.spyOn(apiModule, 'api').mockImplementation(async (path, _session, options) => {
+    if (path === '/api/deployment-access') return { ...ownerAccess, dynamicEnabled: true, canUseDynamic: false };
+    if (path === `/api/deployments/${id}/design`) return design;
+    if (path === '/api/builder-draft' && options?.method === 'PUT') return { draft: options.body };
+    return [site];
+  });
+  render(<App authenticatedSession={session} />);
+  expect(await screen.findByRole('button', { name: 'Data for Portal' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Portal' }));
+  expect(await screen.findByLabelText('Enable data and member accounts')).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+  await screen.findByText(/Draft saved to your account/);
+  expect(api).toHaveBeenCalledWith('/api/builder-draft', session, expect.objectContaining({ body: expect.objectContaining({ dynamic: design.dynamic }) }));
+  fireEvent.click(screen.getByRole('button', { name: 'Publish changes' }));
+  expect(await screen.findByText('Dynamic apps are not currently available for publishing.')).toBeVisible();
+  expect(api).not.toHaveBeenCalledWith(`/api/deployments/${id}/design`, session, expect.objectContaining({ method: 'PATCH' }));
 });

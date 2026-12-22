@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest';
 import { blockError, blockRows, blockTypes, insertBlock, moveBlock, newBlock, placeBeside, removeBlock, splitRow } from './pageBlocks';
+
+it('requires a valid collection for connected elements', () => {
+  const form = { ...newBlock('data-form'), collection: 'requests' };
+  expect(blockError([form])).toMatch(/Enable dynamic data/);
+  expect(blockError([form], [{ id: 'other' }])).toMatch(/needs a data collection/);
+  expect(blockError([form], [{ id: 'requests' }])).toBeNull();
+});
 import type { PageBlock } from './pageBlocks';
 
 function element(id: string, beside = false): PageBlock {

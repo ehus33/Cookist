@@ -61,6 +61,14 @@ func newGateway(coreURL, webDist string, origins []string, deployments *deployme
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Frame-Options", "DENY")
+		if strings.HasPrefix(r.URL.Path, "/apps/") {
+			if deployments == nil {
+				jsonError(w, 503, "dynamic_unavailable", "Dynamic apps are not configured.")
+			} else {
+				deployments.dynamicPublicRoute(w, r)
+			}
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, draftPreviewPath) {
 			previewHeaders(w)
 			if deployments == nil {
@@ -317,6 +325,34 @@ func Run() {
 	default:
 		log.Fatal("COOKIST_DEPLOYMENTS_ENABLED must be true or false")
 	}
+	dynamicRegion := os.Getenv("COOKIST_DYNAMIC_REGION")
+	dynamicTable := os.Getenv("COOKIST_DYNAMIC_TABLE")
+	visitorPool := os.Getenv("COOKIST_VISITOR_POOL_ID")
+	visitorClient := os.Getenv("COOKIST_VISITOR_CLIENT_ID")
+	if dynamicRegion != "" || dynamicTable != "" || visitorPool != "" || visitorClient != "" {
+		if deployments == nil || dynamicRegion == "" || dynamicTable == "" || visitorPool == "" || visitorClient == "" {
+			log.Fatal("Dynamic apps require the deployment worker, region, table, visitor pool and visitor client together")
+		}
+		if !validFormOrigin(deployments.publicOrigin) {
+			log.Fatal("Dynamic apps require COOKIST_PUBLIC_ORIGIN to be a valid HTTPS origin")
+		}
+		ownerIssuer := strings.TrimSpace(os.Getenv("COOKIST_COGNITO_ISSUER"))
+		ownerClients := strings.TrimSpace(os.Getenv("COOKIST_COGNITO_CLIENT_IDS"))
+		if ownerIssuer == "" || ownerClients == "" || strings.HasSuffix(strings.TrimRight(ownerIssuer, "/"), "/"+visitorPool) {
+			log.Fatal("Dynamic visitor authentication requires a separate owner Cognito issuer and client configuration")
+		}
+		for _, client := range strings.Split(ownerClients, ",") {
+			if strings.TrimSpace(client) == visitorClient {
+				log.Fatal("Dynamic visitor authentication must use a separate Cognito client from owners")
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		deployments.dynamic, err = newDynamicService(ctx, dynamicRegion, dynamicTable, visitorPool, visitorClient)
+		cancel()
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
 	models := [3]string{
 		strings.TrimSpace(os.Getenv("COOKIST_COMPANY_STRATEGY_MODEL")),
 		strings.TrimSpace(os.Getenv("COOKIST_COMPANY_LAUNCH_MODEL")),
@@ -376,6 +412,41 @@ func Run() {
 		}
 		deployments.featureProduct = product
 	}
+	databasePrice := strings.TrimSpace(os.Getenv("COOKIST_DATABASE_PRICE_ID"))
+	databaseUsageBilling := env("COOKIST_DATABASE_USAGE_BILLING_ENABLED", "false")
+	switch env("COOKIST_UNBILLED_DYNAMIC_RUNTIME_ENABLED", "false") {
+	case "false":
+	case "true":
+		if deployments == nil || deployments.dynamic == nil || databasePrice != "" || databaseUsageBilling != "false" {
+			log.Fatal("unbilled dynamic runtime requires managed dynamic services and database billing disabled")
+		}
+		deployments.unbilledDynamicRuntime = true
+	default:
+		log.Fatal("COOKIST_UNBILLED_DYNAMIC_RUNTIME_ENABLED must be true or false")
+	}
+	if databasePrice != "" {
+		if deployments == nil || deployments.billing == nil || deployments.dynamic == nil || localAccess {
+			log.Fatal("database billing requires hosted Stripe billing and managed dynamic services")
+		}
+		if err := deployments.billing.configureDatabasePrice(databasePrice); err != nil {
+			log.Fatal(err)
+		}
+	}
+	switch databaseUsageBilling {
+	case "false":
+	case "true":
+		if deployments == nil || deployments.billing == nil || deployments.dynamic == nil || localAccess || databasePrice != "" {
+			log.Fatal("actual database cost billing requires hosted Stripe billing, managed dynamic services, and no fixed database price")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		err = deployments.configureDatabaseUsage(ctx)
+		cancel()
+		if err != nil {
+			log.Fatalf("actual database cost billing configuration failed: %v", err)
+		}
+	default:
+		log.Fatal("COOKIST_DATABASE_USAGE_BILLING_ENABLED must be true or false")
+	}
 	handler, err := newGateway(
 		coreURL, env("WEB_DIST", "apps/web/dist"),
 		strings.Split(env("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080"), ","),
@@ -413,6 +484,15 @@ func Run() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if deployments != nil && deployments.billing != nil && deployments.billing.usage != nil {
+		usageCtx, cancel := context.WithCancel(ctx)
+		deployments.databaseUsageCancel = cancel
+		deployments.jobs.Add(1)
+		go func() {
+			defer deployments.jobs.Done()
+			deployments.runDatabaseUsageBilling(usageCtx)
+		}()
+	}
 	log.Printf("Cookist gateway listening on %s", server.Addr)
 	if err := serveUntilShutdown(ctx, server, listener, deployments); err != nil {
 		log.Fatal(err)
@@ -433,6 +513,9 @@ func serveUntilShutdown(ctx context.Context, server *http.Server, listener net.L
 	// No new jobs can start once all accepted handlers have completed.
 	shutdownErr := server.Shutdown(context.Background())
 	if deployments != nil {
+		if deployments.databaseUsageCancel != nil {
+			deployments.databaseUsageCancel()
+		}
 		deployments.jobs.Wait()
 	}
 	if !served {

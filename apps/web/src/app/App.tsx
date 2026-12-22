@@ -11,7 +11,7 @@ import { PublishHistory } from '../features/builder/PublishHistory';
 import { WorkspaceFeedback } from '../features/feedback/WorkspaceFeedback';
 import { isPaymentLink, PublishChecklist } from '../features/builder/PublishChecklist';
 import { deploymentLaunchPath, launchDeploymentId } from '../shared/launchRoute';
-import { blockError, isPageBlock } from '../features/builder/pageBlocks';
+import { blockError, isPageBlock, removeBlock } from '../features/builder/pageBlocks';
 import type { PageBlock } from '../features/builder/pageBlocks';
 import { demoHandoffKey, isSiteStyle, readPortableDesign, siteStarters, type PortableDesign, type SiteStyle } from '../features/builder/siteStarters';
 import '../../../../services/gateway/assets/site_styles.css';
@@ -21,6 +21,9 @@ import { SiteDomain } from '../features/domains/SiteDomain';
 import { DeploymentAlerts, deploymentAnchor, type AlertDeployment } from '../features/deployments/DeploymentAlerts';
 import { DeploymentCity } from '../features/deployments/DeploymentCity';
 import { readDeploymentAccessOverride } from '../features/launch/DevFeatureFlags';
+import { DynamicEditor } from '../features/builder/DynamicEditor';
+import { DynamicAdmin } from '../features/builder/DynamicAdmin';
+import { dynamicError, isDynamicConfig, type DynamicConfig } from '../features/builder/dynamicApps';
 
 type DeploymentTemplate = 'blank' | 'business' | 'storefront' | 'builder';
 type ProductDraft = { id: number; name: string; description: string; price: string; paymentLink: string };
@@ -45,8 +48,8 @@ const siteStyles: { id: SiteStyle; name: string; description: string }[] = [
   { id: 'warm', name: 'Warm', description: 'Cream tones and elegant serif typography.' },
   { id: 'bold', name: 'Bold', description: 'Dark surfaces and vivid purple accents.' },
 ];
-type Deployment = AlertDeployment & { region: string; style?: SiteStyle; canEdit?: boolean; hasLeads?: boolean };
-type BuilderDesign = { name: string; region: string; template: 'builder'; style: SiteStyle; businessName: string; listTitle: string; items: string; blocks: PageBlock[]; products?: StoreProduct[]; draftProducts?: Omit<ProductDraft, 'id'>[]; draftDeploymentId?: string; billingSiteId?: string };
+type Deployment = AlertDeployment & { region: string; style?: SiteStyle; canEdit?: boolean; canData?: boolean; hasLeads?: boolean };
+type BuilderDesign = { name: string; region: string; template: 'builder'; style: SiteStyle; businessName: string; listTitle: string; items: string; blocks: PageBlock[]; products?: StoreProduct[]; draftProducts?: Omit<ProductDraft, 'id'>[]; draftDeploymentId?: string; billingSiteId?: string; dynamic?: DynamicConfig };
 type DraftPreview = { url: string; expiresAt: string };
 function isDraftPreview(value: unknown): value is DraftPreview {
   if (!value || typeof value !== 'object' || !('url' in value) || typeof value.url !== 'string' || !URL.canParse(value.url)
@@ -62,6 +65,7 @@ function isBuilderDesign(value: unknown): value is BuilderDesign {
     && design.template === 'builder' && isSiteStyle(design.style)
     && (design.draftDeploymentId === undefined || (typeof design.draftDeploymentId === 'string' && /^[a-f0-9]{32}$/.test(design.draftDeploymentId)))
     && (design.billingSiteId === undefined || (typeof design.billingSiteId === 'string' && /^[a-f0-9]{32}$/.test(design.billingSiteId)))
+    && (design.dynamic === undefined || isDynamicConfig(design.dynamic))
     && Array.isArray(design.blocks) && design.blocks.length <= 40 && design.blocks.every(isPageBlock)
     && (design.products === undefined || (Array.isArray(design.products) && design.products.every(product =>
       product && typeof product === 'object' && typeof product.name === 'string' && typeof product.description === 'string'
@@ -69,7 +73,7 @@ function isBuilderDesign(value: unknown): value is BuilderDesign {
     && (design.draftProducts === undefined || (Array.isArray(design.draftProducts) && design.draftProducts.every(product =>
       product && typeof product === 'object' && ['name', 'description', 'price', 'paymentLink'].every(key => typeof product[key] === 'string'))));
 }
-type DeploymentAccess = { role: string; subscribed: boolean; paymentRequired: boolean; canList: boolean; canCreate: boolean; canDelete: boolean; canCheckout?: boolean; canManageBilling?: boolean; canConnectDomain?: boolean; canEmailFeedback?: boolean; canUseCompanyAgents?: boolean; canCheckAws?: boolean; billingModel?: 'site-features' };
+type DeploymentAccess = { role: string; subscribed: boolean; paymentRequired: boolean; canList: boolean; canCreate: boolean; canDelete: boolean; canCheckout?: boolean; canManageBilling?: boolean; canConnectDomain?: boolean; canEmailFeedback?: boolean; canUseCompanyAgents?: boolean; canCheckAws?: boolean; billingModel?: 'site-features'; dynamicEnabled?: boolean; canUseDynamic?: boolean };
 
 function isDeploymentAccess(value: unknown): value is DeploymentAccess {
   if (!value || typeof value !== 'object') return false;
@@ -85,6 +89,8 @@ function isDeploymentAccess(value: unknown): value is DeploymentAccess {
     && (access.canEmailFeedback === undefined || typeof access.canEmailFeedback === 'boolean')
     && (access.canUseCompanyAgents === undefined || typeof access.canUseCompanyAgents === 'boolean')
     && (access.canCheckAws === undefined || typeof access.canCheckAws === 'boolean')
+    && (access.dynamicEnabled === undefined || typeof access.dynamicEnabled === 'boolean')
+    && (access.canUseDynamic === undefined || typeof access.canUseDynamic === 'boolean')
     && (access.billingModel === undefined || access.billingModel === 'site-features');
 }
 
@@ -102,6 +108,7 @@ function isDeployment(value: unknown): value is Deployment {
     && (d.status === 'running' || d.status === 'ready' || d.status === 'failed' || d.status === 'deleting' || d.status === 'cleanup_failed')
     && (d.style === undefined || isSiteStyle(d.style))
     && (d.canEdit === undefined || typeof d.canEdit === 'boolean')
+    && (d.canData === undefined || typeof d.canData === 'boolean')
     && (d.hasLeads === undefined || typeof d.hasLeads === 'boolean')
     && (d.publishVersion === undefined || (typeof d.publishVersion === 'number' && Number.isSafeInteger(d.publishVersion) && d.publishVersion > 0))
     && (d.lastUpdateError === undefined || typeof d.lastUpdateError === 'string')
@@ -158,6 +165,8 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   const [items, setItems] = useState('');
   const [products, setProducts] = useState<ProductDraft[]>([newProduct(1)]);
   const [blocks, setBlocks] = useState<PageBlock[]>([]);
+  const [dynamic, setDynamic] = useState<DynamicConfig>();
+  const [dataTarget, setDataTarget] = useState<Deployment | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [billingSiteId, setBillingSiteId] = useState('');
   const [draftBusy, setDraftBusy] = useState(false);
@@ -247,6 +256,8 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     setBillingLink(null);
     setProducts([newProduct(1)]);
     setBlocks([]);
+    setDynamic(undefined);
+    setDataTarget(null);
     setEditingId(null);
     setBillingSiteId('');
     setDraftBusy(false);
@@ -315,6 +326,9 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     setBillingSiteId('');
     setSelectedCityDeployment(null);
     setMessage(null);
+    setDynamic(undefined);
+    setBlocks(previous => previous.reduce((result, block) =>
+      ['data-list', 'data-form', 'member-account'].includes(block.type) ? removeBlock(result, block.id) : result, previous));
   }
 
   async function deploy(event: FormEvent<HTMLFormElement>) {
@@ -329,7 +343,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     }
     const submittedProducts: StoreProduct[] = [];
     if (template === 'builder') {
-      const error = blockError(blocks);
+      const error = dynamicError(dynamic) ?? blockError(blocks, dynamic?.collections);
       if (error) {
         setMessage({ text: error, error: true });
         return;
@@ -353,6 +367,10 @@ export function App({ authenticatedSession, onSignOut, authError }: {
       setMessage({ text: 'Your account does not currently have permission to deploy.', error: true });
       return;
     }
+    if (template === 'builder' && dynamic?.collections.length && !currentAccess.canUseDynamic) {
+      setMessage({ text: 'Dynamic apps are not currently available for publishing.', error: true });
+      return;
+    }
     setSubmitting(true);
     setMessage(null);
     const version = sessionVersion.current;
@@ -361,7 +379,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         method: editingId ? 'PATCH' : 'POST', body: { name, region, template, style: siteStyle, businessName, listTitle, items,
           ...(currentAccess.billingModel === 'site-features' ? { billingSiteId: editingId ?? billingSiteId } : {}),
           ...(usesProducts ? { products: submittedProducts } : {}),
-          ...(template === 'builder' ? { blocks } : {}) },
+          ...(template === 'builder' ? { blocks, ...(dynamic ? { dynamic } : {}) } : {}) },
       });
       if (version !== sessionVersion.current) return;
       if (!isDeployment(result)) throw new Error('The server returned an invalid deployment.');
@@ -390,6 +408,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     setListTitle(design.listTitle);
     setItems(design.items);
     setBlocks(design.blocks);
+    setDynamic(design.dynamic);
     setBillingSiteId(design.billingSiteId ?? '');
     const savedProducts = design.draftProducts ?? design.products?.map(product => ({
       name: product.name, description: product.description, price: (product.priceCents / 100).toFixed(2), paymentLink: product.paymentLink,
@@ -402,6 +421,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
 
   function builderDraftBody(): BuilderDesign {
     return { name, region, template: 'builder', style: siteStyle, businessName, listTitle, items, blocks,
+      ...(dynamic ? { dynamic } : {}),
       ...(editingId ? { draftDeploymentId: editingId } : {}),
       ...(billingSiteId ? { billingSiteId } : {}),
       draftProducts: products.map(({ name, description, price, paymentLink }) => ({ name, description, price, paymentLink })) };
@@ -593,6 +613,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
       {deployment.style && <small className="site-style-label">Style: {deployment.style}</small>}
       {deployment.lastUpdateError && <small role="alert">{deployment.lastUpdateError}</small>}
       {deployment.canEdit && currentAccess?.canCreate && <button type="button" disabled={draftBusy || submitting} onClick={() => void editSite(deployment)}>Edit {deployment.name}</button>}
+      {deployment.canData && currentAccess?.canDelete && <button type="button" onClick={() => setDataTarget(deployment)}>Data for {deployment.name}</button>}
       {currentAccess?.billingModel === 'site-features' && currentAccess.role === 'customer_admin' && authenticatedSession &&
         <SiteBilling key={`${authenticatedSession.actorId}-${deployment.id}`} session={authenticatedSession} siteId={deployment.id} portalOnly />}
       {currentAccess?.canDelete && <a className="deployment-action-link" href={deploymentLaunchPath(deployment.id)} aria-label={`Launch analytics for ${deployment.name}`}>Launch analytics</a>}
@@ -728,7 +749,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
             if (existing.canEdit) void editSite(existing);
             else setMessage({ text: 'This site already exists. Use its deployment record or billing portal.', error: true });
           } else {
-            setCreating(true); setEditingId(null); setBillingSiteId(id);
+            startNewDeployment(); setBillingSiteId(id);
             setMessage({ text: 'Billing site selected. Reconstruct its design or load the matching saved draft before publishing.', error: false });
           }
         }} />}
@@ -780,6 +801,8 @@ export function App({ authenticatedSession, onSignOut, authError }: {
           {deploymentActions(deployment)}
         </li>)}
       </ul>}
+      {dataTarget && authenticatedSession && currentAccess?.canDelete && visibleDeployments.some(site => site.id === dataTarget.id && site.canData) &&
+        <DynamicAdmin deployment={dataTarget} session={authenticatedSession} onClose={() => setDataTarget(null)} />}
       {deploymentView === 'ui' && deleteTarget && currentAccess?.canDelete && deleteConfirmation(deleteTarget)}
       {deploymentView === 'ui' && !creating && visibleDeployments.length === 0 && (!authenticatedSession || currentAccess?.canList) && <div className="empty-state">
         <h3>Start with a blank slate</h3>
@@ -878,10 +901,11 @@ export function App({ authenticatedSession, onSignOut, authError }: {
           <h4>Share draft preview</h4>
           <p>Anyone with the link can view a read-only snapshot of your current edits for 24 hours. Creating another link replaces the previous one. This does not save or publish your draft.</p>
           <p>Use a client review link to let anyone holding it comment, approve the snapshot, and download an editable copy. Only share it directly with your client. This never grants access to the live site or its billing.</p>
+          {dynamic && <p>Client review copies do not support connected data. Save a private draft instead.</p>}
           <div className="builder-draft-actions">
             <button type="button" className="secondary" disabled={draftBusy || submitting || !blocks.length}
               onClick={() => void previewAction('create')}>Create preview link</button>
-            <button type="button" className="secondary" disabled={draftBusy || submitting || !blocks.length}
+            <button type="button" className="secondary" disabled={draftBusy || submitting || !blocks.length || !!dynamic}
               onClick={() => void previewAction('review')}>Create client review link</button>
             <button type="button" className="secondary" disabled={draftBusy || submitting}
               onClick={() => void previewAction('revoke')}>Revoke preview link</button>
@@ -894,7 +918,12 @@ export function App({ authenticatedSession, onSignOut, authError }: {
           </div>}
           {authenticatedSession && <ClientReview key={`${authenticatedSession.actorId}:${reviewRevision}`} session={authenticatedSession} disabled={draftBusy || submitting} />}
         </section>}
-        {template === 'builder' ? <SiteEditor key={`${editingId ?? 'new-design'}-${editorRevision}`} blocks={blocks} onChange={setBlocks} style={siteStyle} disabled={submitting || draftBusy} catalog={catalogPreview} /> : <div className="site-preview-block">
+        {template === 'builder' && <>
+          {!currentAccess?.dynamicEnabled && <p className="deployment-notice">Dynamic apps require the operator to configure the managed data and visitor identity services. Static pages and drafts remain available.</p>}
+          {currentAccess?.dynamicEnabled && !currentAccess.canUseDynamic && <p className="deployment-notice">Dynamic apps are not currently available for publishing. Contact your administrator.</p>}
+          <DynamicEditor key={`${editingId ?? 'new-design'}-${editorRevision}`} value={dynamic} onChange={setDynamic} disabled={submitting || draftBusy || !currentAccess?.canUseDynamic} editing={!!editingId} />
+        </>}
+        {template === 'builder' ? <SiteEditor key={`${editingId ?? 'new-design'}-${editorRevision}`} blocks={blocks} onChange={setBlocks} style={siteStyle} disabled={submitting || draftBusy} catalog={catalogPreview} dynamic={dynamic} /> : <div className="site-preview-block">
           <h4>Site preview</h4>
           <div className={`site-preview generated-site site-style-${siteStyle}`} role="region" aria-label="Site preview">
             <div className="site-content">

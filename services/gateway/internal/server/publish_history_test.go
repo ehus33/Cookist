@@ -34,6 +34,28 @@ func TestFirstBuilderPublishRecordsVersionOne(t *testing.T) {
 	}
 }
 
+func TestBuilderUpdateAndRestoreCannotRemoveDynamicCollections(t *testing.T) {
+	w, _ := testWorker(t)
+	d, prior := builderPublishedFixture(t, w)
+	dir := filepath.Join(w.root, d.ID)
+	current := prior
+	current.Dynamic = &dynamicConfig{Collections: []dynamicCollection{{
+		ID: "requests", Name: "Requests", Read: "own", Create: "members", Update: "own", Delete: "own",
+		Fields: []dynamicField{{ID: "title", Label: "Title", Type: "text", Required: true}},
+	}}}
+	if err := saveBuilderDesign(dir, current); err != nil {
+		t.Fatal(err)
+	}
+	for _, restoredFrom := range []int64{0, 1} {
+		rec := httptest.NewRecorder()
+		w.startBuilderUpdate(rec, httptest.NewRequest("POST", "/", nil), builderTestAccess(), dir, d, prior,
+			[]publishRevision{{Version: 1, Design: prior}}, restoredFrom)
+		if rec.Code != 409 {
+			t.Fatalf("restoredFrom %d: expected immutable settings error, got %d: %s", restoredFrom, rec.Code, rec.Body)
+		}
+	}
+}
+
 func TestBuilderPublishHistoryRollbackPreservesSiteAndLeads(t *testing.T) {
 	w, _ := testWorker(t)
 	original, req := builderPublishedFixture(t, w)

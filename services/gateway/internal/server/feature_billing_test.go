@@ -270,8 +270,10 @@ func TestFeatureFormsStopAcceptingAfterPaymentExpires(t *testing.T) {
 
 func TestFeatureAccountsFreeButProvisioningRequiresPayment(t *testing.T) {
 	w, _ := featureFixture(t)
+	w.dynamic = &dynamicService{}
 	access, err := w.accessFor("cognito:verified-new-user")
-	if err != nil || !access.CanCreate || access.PaymentRequired || access.BillingModel != "site-features" {
+	if err != nil || !access.CanCreate || access.PaymentRequired || access.BillingModel != "site-features" ||
+		!access.DynamicEnabled || access.CanUseDynamic || access.DatabaseSubscribed {
 		t.Fatalf("free editing unavailable: %+v %v", access, err)
 	}
 

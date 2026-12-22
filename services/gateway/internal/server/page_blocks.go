@@ -10,14 +10,15 @@ import (
 )
 
 type pageBlock struct {
-	ID     string `json:"id"`
-	Type   string `json:"type"`
-	Text   string `json:"text"`
-	URL    string `json:"url"`
-	Alt    string `json:"alt"`
-	Align  string `json:"align"`
-	Size   string `json:"size"`
-	Beside bool   `json:"beside,omitempty"`
+	ID         string `json:"id"`
+	Type       string `json:"type"`
+	Text       string `json:"text"`
+	URL        string `json:"url"`
+	Alt        string `json:"alt"`
+	Align      string `json:"align"`
+	Size       string `json:"size"`
+	Beside     bool   `json:"beside,omitempty"`
+	Collection string `json:"collection,omitempty"`
 }
 
 var pageBlockIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -48,12 +49,12 @@ func validatePageBlocks(blocks []pageBlock) error {
 		if !pageBlockIDPattern.MatchString(block.ID) || ids[block.ID] ||
 			(block.Align != "left" && block.Align != "center" && block.Align != "right") ||
 			(block.Size != "small" && block.Size != "medium" && block.Size != "large") ||
-			len(block.Text) > 8000 || len(block.URL) > 2000 || len(block.Alt) > 640 {
+			len(block.Text) > 8000 || len(block.URL) > 2000 || len(block.Alt) > 640 || len(block.Collection) > 32 {
 			return fmt.Errorf("Element %d has invalid settings.", i+1)
 		}
 		ids[block.ID] = true
 		switch block.Type {
-		case "heading", "text", "button", "contact", "waitlist":
+		case "heading", "text", "button", "contact", "waitlist", "member-account", "data-list", "data-form":
 			if strings.TrimSpace(block.Text) == "" || (block.Type != "text" && len(block.Text) > 320) {
 				return fmt.Errorf("Element %d requires text within the allowed length.", i+1)
 			}
@@ -131,6 +132,13 @@ func renderBuilderBlocks(blocks []pageBlock, catalog, formBase string, waitlistE
 			content.WriteString(`<div class="page-spacer" aria-hidden="true"></div>`)
 		case "products":
 			content.WriteString(catalog)
+		case "member-account", "data-list", "data-form":
+			if preview {
+				fmt.Fprintf(&content, `<section><h2>%s</h2><p>Dynamic app preview is disabled.</p></section>`, text)
+			} else {
+				fmt.Fprintf(&content, `<section class="dynamic-widget" data-dynamic="%s" data-collection="%s"><h2>%s</h2><div class="dynamic-body"></div><p class="dynamic-status" role="status" aria-live="polite">Loading app...</p></section>`,
+					html.EscapeString(block.Type), html.EscapeString(block.Collection), text)
+			}
 		case "contact", "waitlist":
 			opening, closing := leadFormOpening(formBase, block.ID), "</form>"
 			if preview {

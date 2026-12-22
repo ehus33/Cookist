@@ -120,6 +120,37 @@ func TestShutdownWaitsForRequestsAndDeploymentJobs(t *testing.T) {
 	}
 }
 
+func TestShutdownStopsDatabaseUsageReconciler(t *testing.T) {
+	root := t.TempDir()
+	worker := &deploymentWorker{billing: &stripeBilling{root: root}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	usageCtx, stopUsage := context.WithCancel(ctx)
+	worker.databaseUsageCancel = stopUsage
+	worker.jobs.Add(1)
+	go func() {
+		defer worker.jobs.Done()
+		worker.runDatabaseUsageBilling(usageCtx)
+	}()
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: http.NotFoundHandler()}
+	stopped := make(chan error, 1)
+	go func() { stopped <- serveUntilShutdown(ctx, server, listener, worker) }()
+	cancel()
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("shutdown did not stop the database usage reconciler")
+	}
+}
+
 func TestRoutingAndCredentialForwarding(t *testing.T) {
 	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer token" {

@@ -19,9 +19,10 @@ function isErrorBody(value: unknown): value is { error: { message: string; code?
 
 export async function api<T>(
   path: string, session: Session | null = null,
-  options: { method?: string; body?: object; signal?: AbortSignal; timeoutMs?: number } = {},
+  options: { method?: string; body?: object; signal?: AbortSignal; timeoutMs?: number; headers?: { 'If-Match'?: string } } = {},
 ): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
+  if (options.headers?.['If-Match']) headers['If-Match'] = options.headers['If-Match'];
   if (session) headers.Authorization = `Bearer ${session.token}`;
   if (options.body) headers['Content-Type'] = 'application/json';
   const timeout = AbortSignal.timeout(options.timeoutMs ?? 12000);

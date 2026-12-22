@@ -20,6 +20,9 @@ export function readPortableDesign(json: string): PortableDesign {
     new Set(design.blocks.map(block => block.id)).size !== design.blocks.length) {
     throw new Error('This file does not contain a valid Roolinx design.');
   }
+  if (design.blocks.some(block => ['data-list', 'data-form', 'member-account'].includes(block.type))) {
+    throw new Error('Editable copies do not support connected data. Load the private draft instead.');
+  }
   return {
     name: design.name, style: design.style,
     blocks: design.blocks.map(({ id, type, text, url, alt, align, size, beside }) =>

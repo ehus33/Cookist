@@ -48,6 +48,9 @@ type deploymentAccess struct {
 	CanEmailFeedback    bool   `json:"canEmailFeedback,omitempty"`
 	CanUseCompanyAgents bool   `json:"canUseCompanyAgents,omitempty"`
 	CanCheckAWS         bool   `json:"canCheckAws,omitempty"`
+	DynamicEnabled      bool   `json:"dynamicEnabled,omitempty"`
+	CanUseDynamic       bool   `json:"canUseDynamic,omitempty"`
+	DatabaseSubscribed  bool   `json:"databaseSubscribed,omitempty"`
 	BillingModel        string `json:"billingModel,omitempty"`
 }
 
@@ -141,7 +144,8 @@ func (w *deploymentWorker) accessFor(actor string) (deploymentAccess, error) {
 	access := deploymentAccess{ActorID: actor, Role: "none", PaymentRequired: !w.localAccess}
 	if actor == w.owner {
 		return deploymentAccess{ActorID: actor, TenantID: "owner", Role: "platform_owner",
-			Subscribed: true, Limit: maxTestDeployments, CanList: true, CanCreate: true, CanDelete: true}, nil
+			Subscribed: true, Limit: maxTestDeployments, CanList: true, CanCreate: true, CanDelete: true,
+			DatabaseSubscribed: true, DynamicEnabled: w.dynamic != nil, CanUseDynamic: w.dynamic != nil}, nil
 	}
 	member, ok := policy.Members[actor]
 	var tenant accessTenant
@@ -171,6 +175,10 @@ func (w *deploymentWorker) accessFor(actor string) (deploymentAccess, error) {
 		subscribed = time.Now().Before(expires)
 	}
 	canManage := member.Role == "customer_admin" || member.Role == "deployer"
+	databasePaid, err := w.databaseEntitled(member.TenantID)
+	if err != nil {
+		return deploymentAccess{}, err
+	}
 	if w.featureProduct != "" && !w.localAccess {
 		legacy, err := w.billing.read(member.TenantID)
 		if err != nil {
@@ -179,7 +187,9 @@ func (w *deploymentWorker) accessFor(actor string) (deploymentAccess, error) {
 		return deploymentAccess{ActorID: actor, TenantID: member.TenantID, Role: member.Role,
 			Limit: tenant.DeploymentLimit, CanList: true, CanCreate: canManage, CanDelete: canManage,
 			CanCheckout: member.Role == "customer_admin", BillingModel: "site-features",
-			CanManageBilling: member.Role == "customer_admin" && legacy.CustomerID != ""}, nil
+			CanManageBilling:   member.Role == "customer_admin" && legacy.CustomerID != "",
+			DatabaseSubscribed: databasePaid, DynamicEnabled: w.dynamic != nil,
+			CanUseDynamic: w.dynamic != nil && canManage && databasePaid}, nil
 	}
 	canCheckout, canManageBilling := false, false
 	if w.billing != nil && !w.localAccess {
@@ -195,7 +205,9 @@ func (w *deploymentWorker) accessFor(actor string) (deploymentAccess, error) {
 		Subscribed: subscribed, Limit: tenant.DeploymentLimit, CanList: true,
 		CanCreate: canManage && (subscribed || w.localAccess), CanDelete: canManage,
 		PaymentRequired: !subscribed && !w.localAccess,
-		CanCheckout:     canCheckout, CanManageBilling: canManageBilling}, nil
+		CanCheckout:     canCheckout, CanManageBilling: canManageBilling,
+		DatabaseSubscribed: databasePaid, DynamicEnabled: w.dynamic != nil,
+		CanUseDynamic: w.dynamic != nil && canManage && (subscribed || w.localAccess) && databasePaid}, nil
 }
 
 func (a deploymentAccess) check(action string, d *deployment) error {

@@ -121,8 +121,28 @@ live billing. After a successful `master` push, the separate
 [staging workflow](.github/workflows/staging.yml) assumes a staging-only AWS
 role via GitHub OIDC and deploys to the isolated host. Production promotion
 remains blocked until the production readiness items above are complete.
-Restoring the newer dynamic-app and actual-cost billing source remains a
-separate production deployment prerequisite.
+The dynamic-app and actual-cost billing forward port is in progress and remains
+a separate production deployment prerequisite. Do not enable its configuration
+or promote it until customer-data migration, billing reconciliation, recovery,
+and deployment gates have been independently validated.
+The historical database add-on uses an organization billing customer, whereas
+the current model uses separate customers per site. Existing subscriptions and
+shared database records are not automatically migrated. Actual-cost billing is
+opt-in via `COOKIST_DATABASE_USAGE_BILLING_ENABLED=true`; it fails startup unless
+hosted Stripe billing, managed dynamic services, active AWS cost-allocation tags,
+and compatible database records are present. It reconciles settled AWS costs
+daily and supports operator reconciliation. Do not enable it in production until
+the customer/data migration and billing/recovery procedure have been independently
+validated. `COOKIST_DATABASE_PRICE_ID` configures the legacy fixed-price add-on;
+do not set it together with actual-cost billing.
+
+To rehearse already-published dynamic apps without either database billing
+mode, use `COOKIST_UNBILLED_DYNAMIC_RUNTIME_ENABLED=true` on an isolated
+gateway with its own DynamoDB table and visitor Cognito pool/client. This
+allows app traffic and authorized record management without a database
+subscription. It does not grant publishing entitlements, bypass visitor or
+tenant authorization, or migrate records. The setting is off by default and
+cannot be combined with either database billing mode.
 
 On shutdown, the current gateway stops accepting connections and waits for
 active requests and deployment jobs to finish. Compose allows 95 minutes before
@@ -257,9 +277,9 @@ remove already-public static pages or delete AWS resources; the operator must cl
 up retained resources to stop hosting costs. Automated suspension/overage enforcement
 is not included. Review these lifecycle limitations before enabling this mode publicly.
 
-This change does not deploy, enable live Stripe payments or restore the newer
-dynamic-database source. Database cost attribution and usage-billing readiness
-remain separate prerequisites, not something this feature model bypasses.
+This feature model does not deploy or enable live Stripe payments. Database
+cost attribution, customer-data migration, and usage-billing readiness remain
+separate prerequisites, not something this feature model bypasses.
 
 ## Savings account and subscription funding (partner-gated)
 

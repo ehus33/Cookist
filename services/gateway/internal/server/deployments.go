@@ -39,6 +39,7 @@ type deploymentRequest struct {
 	DraftProducts     []builderProductDraft `json:"draftProducts,omitempty"`
 	DraftDeploymentID string                `json:"draftDeploymentId,omitempty"`
 	BillingSiteID     string                `json:"billingSiteId,omitempty"`
+	Dynamic           *dynamicConfig        `json:"dynamic,omitempty"`
 }
 
 type builderProductDraft struct {
@@ -68,6 +69,7 @@ type deployment struct {
 	CanEdit         bool   `json:"canEdit,omitempty"`
 	PublishVersion  int64  `json:"publishVersion,omitempty"`
 	HasLeads        bool   `json:"hasLeads,omitempty"`
+	CanData         bool   `json:"canData,omitempty"`
 	LastUpdateError string `json:"lastUpdateError,omitempty"`
 }
 
@@ -79,7 +81,10 @@ type deploymentWorker struct {
 	localAccess                              bool
 	selfServiceBilling                       bool
 	billing                                  *stripeBilling
+	databaseUsageCancel                      context.CancelFunc
 	featureProduct                           string
+	dynamic                                  *dynamicService
+	unbilledDynamicRuntime                   bool
 	publicOrigin                             string
 	previewOrigin                            string
 	waitlistEmail                            *waitlistMailer
@@ -223,7 +228,7 @@ func (w *deploymentWorker) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		w.companyAgentRoute(rw, r, access)
 		return
 	}
-	if w.customDomainRoute(rw, r, access) || w.builderDesignRoute(rw, r, access) ||
+	if w.dynamicAdminRoute(rw, r, access) || w.customDomainRoute(rw, r, access) || w.builderDesignRoute(rw, r, access) ||
 		w.publishCheckRoute(rw, r, access) || w.publishHistoryRoute(rw, r, access) || w.submissionsRoute(rw, r, access) {
 		return
 	}
@@ -289,6 +294,11 @@ func validateDeployment(req deploymentRequest) error {
 		if err := validatePageBlocks(req.Blocks); err != nil {
 			return err
 		}
+		if err := validateDynamicBlocks(req); err != nil {
+			return err
+		}
+	} else if req.Dynamic != nil {
+		return errors.New("Dynamic collections require the visual builder template.")
 	} else if len(req.Blocks) > 0 {
 		return errors.New("Page elements require the visual builder template.")
 	}
@@ -327,6 +337,13 @@ func (w *deploymentWorker) create(rw http.ResponseWriter, r *http.Request, acces
 	}
 	if err := validateDeployment(request); err != nil {
 		jsonError(rw, 400, "invalid_request", err.Error())
+		return
+	}
+	if request.Dynamic != nil && (w.dynamic == nil || !validFormOrigin(w.publicOrigin)) {
+		jsonError(rw, 503, "dynamic_unavailable", "Dynamic apps require configured database and visitor authentication.")
+		return
+	}
+	if request.Dynamic != nil && !w.requireDatabase(rw, access.TenantID) {
 		return
 	}
 	request.FormOrigin = w.publicOrigin
@@ -628,6 +645,16 @@ func (w *deploymentWorker) delete(rw http.ResponseWriter, ctx context.Context, i
 		jsonError(rw, 409, "worker_busy", "Only completed deployments can be deleted. Interrupted jobs require operator recovery.")
 		return
 	}
+	design, err := readBuilderDesign(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Printf("deployment cleanup design read failed: %v", err)
+		jsonError(rw, 500, "storage_error", "Unable to verify dynamic cleanup; operator recovery is required.")
+		return
+	}
+	if err == nil && design.Dynamic != nil && w.dynamic == nil {
+		jsonError(rw, 503, "dynamic_unavailable", "Dynamic data cleanup requires the configured managed database.")
+		return
+	}
 	if !w.requireAWS(rw, ctx, d.Region) {
 		return
 	}
@@ -742,7 +769,12 @@ func readTerraformState(dir string) (bool, error) {
 
 func (w *deploymentWorker) destroy(dir string, d deployment) {
 	defer w.releaseOperation()
-	err := w.destroyResources(dir)
+	w.mu.Lock()
+	err := w.dynamicDeleteApp(context.Background(), d.ID)
+	w.mu.Unlock()
+	if err == nil {
+		err = w.destroyResources(dir)
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if err == nil {
@@ -828,6 +860,16 @@ func (w *deploymentWorker) list(rw http.ResponseWriter, access deploymentAccess)
 				return
 			}
 			d.CanEdit = access.CanCreate && d.Status == "ready" && designErr == nil
+			d.CanData = false
+			if access.CanDelete && w.dynamic != nil && d.Status == "ready" && designErr == nil {
+				design, err := readBuilderDesign(dir)
+				if err != nil {
+					log.Printf("dynamic design lookup failed: %v", err)
+					jsonError(rw, 500, "storage_error", "Unable to inspect site data tools.")
+					return
+				}
+				d.CanData = design.Dynamic != nil
+			}
 			if !access.CanDelete || designErr != nil || d.URL == "" {
 				d.PublishVersion = 0
 			} else if d.PublishVersion == 0 && (d.Status == "ready" || d.Status == "running") {
@@ -925,6 +967,12 @@ func terraformVariables(req deploymentRequest, account, id string) ([]byte, erro
 			analytics = `<footer><small>This site counts page loads and waitlist signups and uses campaign tags in links to measure where they came from. Launch analytics does not use cookies.</small></footer>` +
 				`<script data-endpoint="` + escape(formBase+launchViewSuffix) + `">` + launchViewScript + `</script>`
 		}
+		if req.Dynamic != nil {
+			if !validFormOrigin(req.FormOrigin) {
+				return nil, errors.New("Dynamic apps require a configured HTTPS public origin.")
+			}
+			content += renderDynamicRuntime(req.FormOrigin, id)
+		}
 	}
 	css := `body{font-family:system-ui,sans-serif;max-width:48rem;margin:4rem auto;padding:0 1.5rem;color:#262a28}li{margin:.75rem 0}`
 	body := "<body>"
@@ -936,7 +984,11 @@ func terraformVariables(req deploymentRequest, account, id string) ([]byte, erro
 		}
 		body = `<body class="generated-site site-style-` + style + `">`
 	}
-	page := `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/svg+xml" href="` + siteFaviconURL + `"><title>` + title +
+	policy := ""
+	if req.Dynamic != nil {
+		policy = dynamicContentPolicy(req.FormOrigin)
+	}
+	page := `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` + policy + `<link rel="icon" type="image/svg+xml" href="` + siteFaviconURL + `"><title>` + title +
 		`</title><style>` + css + `</style></head>` + body + content + analytics + `</body></html>`
 	return json.MarshalIndent(map[string]string{
 		"account_id": account, "deployment_id": id, "region": req.Region, "page_html": page,
