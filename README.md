@@ -1457,11 +1457,10 @@ building (or in `.env` before running `.\scripts\start.ps1` or rebuilding with
 `docker compose up -d --build gateway`). The flag does not change authentication
 or the iOS and Android countdowns.
 
-CI checks that the web, Android, and iOS launch timestamps agree
-(`node scripts/check-launch-parity.mjs`), runs Android unit tests and a debug
-build, and builds iOS for the simulator without signing. Android CI caches
-Gradle dependencies to reduce Maven Central requests and retries Maven Central
-HTTP 429 failures up to twice. Compilation and test failures are not retried.
+CI still checks that the web, Android, and iOS launch timestamps agree
+(`node scripts/check-launch-parity.mjs`). The Android tests and build and the iOS
+simulator build are paused by default. To resume both jobs, set the repository
+Actions variable `CI_MOBILE_ENABLED` to `true`.
 If the iOS job is cancelled before checkout
 because no macOS runner was assigned, rerun that job rather than changing the
 Xcode project.
