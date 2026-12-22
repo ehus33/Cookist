@@ -15,7 +15,14 @@ export TEST_STATE=/tmp/deploy-test-state
 cat > /tmp/stubs/git <<'EOF'
 #!/usr/bin/env bash
 if [[ "$1" == ls-remote ]]; then
-  printf '%s\trefs/heads/master\n' "${TEST_MASTER:-$new}"
+  printf 'resolve %s\n' "$3" >> "$TEST_LOG"
+  if [[ "${TEST_BRANCH_MOVES:-0}" == 1 ]] && grep -q ' compose .* build' "$TEST_LOG"; then
+    printf '%s\t%s\n' "$old" "$3"
+  else
+    printf '%s\t%s\n' "${TEST_BRANCH_HEAD:-$new}" "$3"
+  fi
+elif [[ "$1" == check-ref-format ]]; then
+  [[ "$2" != *".."* ]]
 elif [[ "$*" == *'rev-parse HEAD'* ]]; then
   echo "$new"
 fi
@@ -61,7 +68,7 @@ reset_case() {
   ln -sfn "$root/source-$old" "$root/current"
   : > "$TEST_LOG"
   echo old > "$TEST_STATE"
-  unset TEST_MASTER TEST_BUILD_FAIL TEST_UP_FAIL TEST_HEALTH_FAIL
+  unset TEST_BRANCH_HEAD TEST_BRANCH_MOVES TEST_BUILD_FAIL TEST_UP_FAIL TEST_HEALTH_FAIL
 }
 
 reset_case
@@ -72,9 +79,22 @@ grep -q 'allowed origins: http://localhost:18080,http://127.0.0.1:18080' "$TEST_
 grep -q 'image tag sha256:cookist-staging-gateway-1 cookist-staging-rollback-gateway:latest' "$TEST_LOG"
 
 reset_case
-export TEST_MASTER="$old"
-bash /tests/deploy.sh "$new"
+export TEST_BRANCH_HEAD="$old"
+bash /tests/deploy.sh "$new" feature/staging-preview
 ! grep -q ' compose .* build' "$TEST_LOG"
+grep -Fxq 'resolve refs/heads/feature/staging-preview' "$TEST_LOG"
+
+reset_case
+bash /tests/deploy.sh "$new" feature/staging-preview
+[[ "$(grep -Fxc 'resolve refs/heads/feature/staging-preview' "$TEST_LOG")" == 2 ]]
+[[ "$(readlink -f "$root/current")" == "$root/source-$new" ]]
+
+reset_case
+export TEST_BRANCH_MOVES=1
+bash /tests/deploy.sh "$new" feature/staging-preview
+grep -q ' compose .* build' "$TEST_LOG"
+if grep -q ' compose .* up ' "$TEST_LOG"; then echo "Stale rollout was started." >&2; exit 1; fi
+[[ "$(readlink -f "$root/current")" == "$root/source-$old" ]]
 
 reset_case
 export TEST_BUILD_FAIL=1

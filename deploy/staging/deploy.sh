@@ -6,6 +6,9 @@ if [[ ! "$revision" =~ ^[0-9a-f]{40}$ ]]; then
   echo "Expected a full lowercase commit SHA." >&2
   exit 1
 fi
+branch="${2:-master}"
+branch_ref="refs/heads/$branch"
+git check-ref-format "$branch_ref" || { echo "Invalid staging branch." >&2; exit 1; }
 
 exec 9>/run/lock/cookist-staging-deploy.lock
 flock -n 9 || { echo "Another staging deployment is running." >&2; exit 1; }
@@ -25,11 +28,12 @@ export COOKIST_BILLING_ENABLED=false
 export COOKIST_SELF_SERVICE_BILLING=false
 export ALLOWED_ORIGINS=http://localhost:18080,http://127.0.0.1:18080
 
-current_master() {
+current_branch() {
   local result
-  result="$(git ls-remote https://github.com/ehus33/Cookist.git refs/heads/master | cut -f1)" || return 1
-  [[ "$result" =~ ^[0-9a-f]{40}$ ]] || return 1
-  printf '%s' "$result"
+  result="$(git ls-remote https://github.com/ehus33/Cookist.git "$branch_ref")" || return 1
+  local sha="${result%%$'\t'*}"
+  [[ "$sha" =~ ^[0-9a-f]{40}$ && "$result" == "$sha"$'\t'"$branch_ref" ]] || return 1
+  printf '%s' "$sha"
 }
 
 healthy() {
@@ -50,11 +54,11 @@ healthy() {
   return 1
 }
 
-if ! master_revision="$(current_master)"; then
-  echo "Could not determine the current master revision." >&2
+if ! branch_revision="$(current_branch)"; then
+  echo "Could not determine the current staging branch revision." >&2
   exit 1
 fi
-if [[ "$master_revision" != "$revision" ]]; then
+if [[ "$branch_revision" != "$revision" ]]; then
   echo "Skipping stale staging revision $revision."
   exit 0
 fi
@@ -96,11 +100,11 @@ trap restore EXIT
 
 cd "$source_dir"
 docker compose -p cookist-staging build
-if ! master_revision="$(current_master)"; then
-  echo "Could not verify the current master revision." >&2
+if ! branch_revision="$(current_branch)"; then
+  echo "Could not verify the current staging branch revision." >&2
   exit 1
 fi
-if [[ "$master_revision" != "$revision" ]]; then
+if [[ "$branch_revision" != "$revision" ]]; then
   echo "Skipping revision that became stale during the build."
   exit 0
 fi

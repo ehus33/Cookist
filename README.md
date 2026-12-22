@@ -117,9 +117,10 @@ the run and uses the demo defaults. Actions are pinned to release commits and
 have read-only repository permissions.
 
 CI itself does **not** deploy, publish images, use AWS credentials or enable
-live billing. After a successful `master` push, the separate
-[staging workflow](.github/workflows/staging.yml) assumes a staging-only AWS
-role via GitHub OIDC and deploys to the isolated host. Production promotion
+live billing. After successful CI on the selected staging branch (default
+`master`), the separate [staging workflow](.github/workflows/staging.yml)
+assumes a staging-only AWS role via GitHub OIDC and deploys to the isolated host.
+Production promotion
 remains blocked until the production readiness items above are complete.
 The dynamic-app and actual-cost billing forward port is in progress and remains
 a separate production deployment prerequisite. Do not enable its configuration
@@ -164,6 +165,54 @@ with encrypted storage, no inbound security-group rules, and a dedicated
 Systems Manager role with no production deployment or billing permissions.
 It uses a public IPv4 address for outbound access; the instance, address,
 storage, and other usage incur AWS charges. It is not a production environment.
+
+#### Deploy a branch to staging
+
+The shared staging host follows one trusted branch at a time. Set the
+repository Actions variable `STAGING_BRANCH` to a branch in this repository,
+then run **CI** on that branch. A successful CI run from a push or manual
+dispatch deploys that exact commit if it is still the branch tip. Pull requests
+and forks do not trigger deployment. Only select branches whose code you trust
+to build and run on the staging host.
+
+```powershell
+gh variable set STAGING_BRANCH --repo ehus33/Cookist --body 'feature/my-change'
+gh workflow run ci.yml --repo ehus33/Cookist --ref 'feature/my-change'
+```
+
+Set `STAGING_BRANCH` back to `master` to restore the default. Branch staging
+does not trigger production candidate builds, which still require a `master`
+push. The staging deployment workflow and deploy script run from the default
+branch, so this feature must land there before the commands above take effect.
+
+#### Pause or resume staging
+
+Use the existing staging instance; don't delete its stack or change production.
+Set the repository Actions variable before stopping the instance, so successful
+CI runs skip staging while production candidate builds continue independently.
+Copy `InstanceId` from the staging stack's outputs, then run in PowerShell:
+
+```powershell
+$stagingInstance = '<staging-stack-instance-id>'
+gh variable set STAGING_DEPLOY_ENABLED --repo ehus33/Cookist --body false
+# In GitHub Actions, let any queued or running Deploy staging jobs finish.
+aws ec2 stop-instances --profile cookist --region us-west-2 --instance-ids $stagingInstance
+aws ec2 wait instance-stopped --profile cookist --region us-west-2 --instance-ids $stagingInstance
+```
+
+Stopping saves EC2 compute charges, but EBS storage and snapshots still incur
+charges. Stop does not delete the staging data or its rollback images.
+To resume:
+
+```powershell
+aws ec2 start-instances --profile cookist --region us-west-2 --instance-ids $stagingInstance
+aws ec2 wait instance-status-ok --profile cookist --region us-west-2 --instance-ids $stagingInstance
+aws ssm describe-instance-information --profile cookist --region us-west-2 --filters "Key=InstanceIds,Values=$stagingInstance" --query "InstanceInformationList[0].PingStatus" --output text
+# Once Systems Manager reports Online:
+gh variable set STAGING_DEPLOY_ENABLED --repo ehus33/Cookist --body true
+```
+
+To catch up after a pause, run **CI** on the selected staging branch again.
 
 The [bootstrap script](deploy/staging/bootstrap.sh) builds a specific full Git
 commit on the staging host. It enables demo authentication and disables managed
