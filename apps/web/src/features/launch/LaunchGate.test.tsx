@@ -108,15 +108,49 @@ describe('LaunchGate', () => {
     expect(screen.queryByRole('timer')).not.toBeInTheDocument();
   });
 
-  it('ignores browser overrides and hides the portal in a production build', () => {
+  it('lets staging testers turn the countdown off and back on in their browser', () => {
     vi.stubEnv('DEV', false);
     vi.stubEnv('VITE_LAUNCH_GATE_ENABLED', undefined);
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2027-01-03T08:00:00Z'));
-    window.history.replaceState(null, '', '/feature-flags');
+    const visit = (path: string) => {
+      cleanup();
+      vi.stubGlobal('location', new URL(path, 'https://staging.trymachi.com'));
+      render(<LaunchGate><button>Sign in</button></LaunchGate>);
+    };
+
+    visit('/');
+    expect(screen.getByRole('timer')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Staging settings' })).toHaveAttribute('href', '/feature-flags');
+
+    visit('/feature-flags');
+    expect(screen.getByRole('heading', { name: 'Staging settings' })).toBeVisible();
+    expect(screen.queryByRole('combobox', { name: 'Deployment access' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Launch countdown' }), { target: { value: 'off' } });
+
+    visit('/');
+    expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Staging settings' })).toBeVisible();
+
+    visit('/feature-flags');
+    const setting = screen.getByRole('combobox', { name: 'Launch countdown' });
+    expect(setting).toHaveValue('off');
+    fireEvent.change(setting, { target: { value: 'on' } });
+    visit('/');
+    expect(screen.getByRole('timer')).toBeVisible();
+  });
+
+  it('ignores browser overrides and hides the portal on the production hostname', () => {
+    vi.stubEnv('DEV', false);
+    vi.stubEnv('VITE_LAUNCH_GATE_ENABLED', undefined);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2027-01-03T08:00:00Z'));
+    vi.stubGlobal('location', new URL('https://trymachi.com/feature-flags'));
     window.localStorage.setItem('roolinx.dev.launch-gate', 'off');
     render(<LaunchGate><button>Sign in</button></LaunchGate>);
     expect(screen.getByRole('timer')).toBeVisible();
     expect(screen.queryByText('Development feature flags')).not.toBeInTheDocument();
+    expect(screen.queryByText('Staging settings')).not.toBeInTheDocument();
   });
 });

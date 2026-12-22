@@ -74,7 +74,7 @@ reset_case() {
 reset_case
 bash /tests/deploy.sh "$new"
 [[ "$(readlink -f "$root/current")" == "$root/source-$new" ]]
-grep -q 'allowed origins: http://localhost:18080,http://127.0.0.1:18080' "$TEST_LOG"
+grep -q 'allowed origins: http://localhost:18080,http://127.0.0.1:18080,https://staging.trymachi.com' "$TEST_LOG"
 [[ "$(readlink -f "$root/rollback")" == "$root/source-$old" ]]
 grep -q 'image tag sha256:cookist-staging-gateway-1 cookist-staging-rollback-gateway:latest' "$TEST_LOG"
 

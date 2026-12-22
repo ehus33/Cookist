@@ -54,12 +54,12 @@ export COOKIST_AUTH_MODE=demo
 export COOKIST_DEPLOYMENTS_ENABLED=false
 export COOKIST_BILLING_ENABLED=false
 export COOKIST_SELF_SERVICE_BILLING=false
-export ALLOWED_ORIGINS=http://localhost:18080,http://127.0.0.1:18080
+export ALLOWED_ORIGINS=http://localhost:18080,http://127.0.0.1:18080,https://staging.trymachi.com
 docker compose -p cookist-staging up --build --detach
 
 for attempt in {1..60}; do
   if curl --fail --silent http://127.0.0.1:8080/health | grep -q '"status":"ok"'; then
-    origin=http://127.0.0.1:18080
+    origin=https://staging.trymachi.com
     html="$(curl --fail --silent --show-error -H "Origin: $origin" http://127.0.0.1:8080/)"
     css="$(printf '%s' "$html" | grep -oE 'href="/assets/[^"]+\.css"' | head -n 1 | cut -d'"' -f2)"
     js="$(printf '%s' "$html" | grep -oE 'src="/assets/[^"]+\.js"' | head -n 1 | cut -d'"' -f2)"

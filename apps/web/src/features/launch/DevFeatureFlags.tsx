@@ -28,7 +28,7 @@ export function readLaunchGateOverride(): { value: ReturnType<typeof parseOverri
   }
 }
 
-export function DevFeatureFlags({ launchGateDefault }: { launchGateDefault: boolean }) {
+export function DevFeatureFlags({ launchGateDefault, staging = false }: { launchGateDefault: boolean; staging?: boolean }) {
   const [override, setOverride] = useState(readLaunchGateOverride);
   const [deployment, setDeployment] = useState(readDeploymentAccessOverride);
 
@@ -53,7 +53,7 @@ export function DevFeatureFlags({ launchGateDefault }: { launchGateDefault: bool
   }
 
   return <main className="auth-page">
-    <h1>Development feature flags</h1>
+    <h1>{staging ? 'Staging settings' : 'Development feature flags'}</h1>
     <p>Settings are saved only in this browser for this preview address.</p>
     <label>Launch countdown{' '}
       <select value={override.value} onChange={event => changeOverride(parseOverride(event.target.value))}>

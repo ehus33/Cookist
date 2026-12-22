@@ -26,7 +26,7 @@ export COOKIST_AUTH_MODE=demo
 export COOKIST_DEPLOYMENTS_ENABLED=false
 export COOKIST_BILLING_ENABLED=false
 export COOKIST_SELF_SERVICE_BILLING=false
-export ALLOWED_ORIGINS=http://localhost:18080,http://127.0.0.1:18080
+export ALLOWED_ORIGINS=http://localhost:18080,http://127.0.0.1:18080,https://staging.trymachi.com
 
 current_branch() {
   local result
@@ -38,7 +38,7 @@ current_branch() {
 
 healthy() {
   local html css js
-  local origin=http://127.0.0.1:18080
+  local origin=https://staging.trymachi.com
   for attempt in {1..60}; do
     if curl --fail --silent http://127.0.0.1:8080/health | grep -q '"status":"ok"' &&
       html="$(curl --fail --silent --show-error -H "Origin: $origin" http://127.0.0.1:8080/)" &&

@@ -13,13 +13,18 @@ type LaunchGateProps = { children: ReactNode; beforeLaunch?: ReactNode };
 
 export function LaunchGate(props: LaunchGateProps) {
   const flag = import.meta.env.VITE_LAUNCH_GATE_ENABLED;
-  if (import.meta.env.DEV) {
+  const staging = window.location.hostname === 'staging.trymachi.com';
+  if (import.meta.env.DEV || staging) {
+    const launchGateDefault = import.meta.env.DEV ? flag === 'true' : flag !== 'false';
     if (/^\/feature-flags\/?$/.test(window.location.pathname)) {
-      return <DevFeatureFlags launchGateDefault={flag === 'true'} />;
+      return <DevFeatureFlags launchGateDefault={launchGateDefault} staging={staging} />;
     }
     const { value } = readLaunchGateOverride();
-    const enabled = value === 'default' ? flag === 'true' : value === 'on';
-    return enabled ? <LaunchCountdown {...props} /> : props.children;
+    const enabled = value === 'default' ? launchGateDefault : value === 'on';
+    return <>
+      {enabled ? <LaunchCountdown {...props} /> : props.children}
+      {staging && <a className="app-action-link staging-settings-link" href="/feature-flags">Staging settings</a>}
+    </>;
   }
   if (flag === 'false') return props.children;
   return <LaunchCountdown {...props} />;

@@ -158,13 +158,21 @@ finish, and confirm the deployment worker and operation locks are clear before
 stopping the old gateway. The old process can exit while asynchronous work is
 still running; increasing its container stop grace period does not fix that.
 
-### Private staging host
+### Staging environment
 
 The [staging stack](deploy/staging/stack.yaml) creates a separate EC2 instance
-with encrypted storage, no inbound security-group rules, and a dedicated
+with encrypted storage, no direct internet ingress, and a dedicated
 Systems Manager role with no production deployment or billing permissions.
 It uses a public IPv4 address for outbound access; the instance, address,
 storage, and other usage incur AWS charges. It is not a production environment.
+
+For browser testing, use [staging.trymachi.com](https://staging.trymachi.com).
+The staging-only HTTPS load balancer requires an administrator-provisioned
+Cognito account with authenticator MFA before forwarding any request to the
+staging host. It reaches the host through the private `cookist-staging-edge`
+systemd socket on port 8081, which forwards to the loopback-bound gateway.
+Keep that port restricted to the load balancer security group. The SSM tunnel
+below remains available for operators.
 
 #### Deploy a branch to staging
 
@@ -185,6 +193,14 @@ does not trigger production candidate builds, which still require a `master`
 push. The staging deployment workflow and deploy script run from the default
 branch, so this feature must land there before the commands above take effect.
 
+#### Toggle the launch countdown in staging
+
+After signing in at staging, open **Staging settings** and set **Launch
+countdown** to **Off**, then select **Back to app**. Choose **On** or **Use
+default** to restore the countdown before launch. The setting is saved in this
+browser only. It does not require a redeploy or affect team sign-in, other
+testers, or production.
+
 #### Pause or resume staging
 
 Use the existing staging instance; don't delete its stack or change production.
@@ -200,8 +216,9 @@ aws ec2 stop-instances --profile cookist --region us-west-2 --instance-ids $stag
 aws ec2 wait instance-stopped --profile cookist --region us-west-2 --instance-ids $stagingInstance
 ```
 
-Stopping saves EC2 compute charges, but EBS storage and snapshots still incur
-charges. Stop does not delete the staging data or its rollback images.
+Stopping saves EC2 compute charges, but the HTTPS load balancer, EBS storage,
+and snapshots still incur charges. Stop does not delete the staging data or
+its rollback images.
 To resume:
 
 ```powershell

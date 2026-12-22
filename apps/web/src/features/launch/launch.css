@@ -37,6 +37,7 @@
 .launch-signup { margin-top: clamp(24px, 4vw, 48px); }
 .launch-waitlist { margin-top: clamp(24px, 4vw, 48px); }
 .launch-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.staging-settings-link { position: fixed; right: 12px; bottom: 12px; z-index: 10; }
 .launch-waitlist .launch-signup { margin-top: 12px; }
 .launch-waitlist-form { display: grid; gap: 14px; }
 .launch-waitlist-form label { display: grid; gap: 6px; }
