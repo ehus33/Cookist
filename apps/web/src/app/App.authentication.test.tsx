@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as apiModule from '../shared/api';
 import { App } from './App';
+import { authReturnPath } from '../features/auth/Authentication';
 
 afterEach(() => {
   cleanup();
@@ -14,6 +15,29 @@ it('provides sign-out for an authenticated account', () => {
   render(<App authenticatedSession={{ token: 'access-token', actorId: 'user-1' }} onSignOut={onSignOut} />);
   fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
   expect(onSignOut).toHaveBeenCalledOnce();
+});
+
+it('keeps the worker hosting deep link through sign-in and loads eligible sites there', async () => {
+  const path = '/agents/hosting';
+  expect(authReturnPath(path)).toBe(path);
+  window.history.replaceState(null, '', path);
+  vi.spyOn(apiModule, 'api').mockImplementation(async route => {
+    switch (route) {
+      case '/api/deployment-access':
+        return { role: 'platform_owner', subscribed: true, paymentRequired: false, canList: true, canCreate: true, canDelete: true };
+      case '/api/deployments':
+        return [{ id: 'site-id', name: 'Published site A', region: 'us-west-2', status: 'ready', url: 'https://example.cloudfront.net' }];
+      case '/api/deployments/site-id/site-worker':
+        return { worker: null };
+      default:
+        throw new Error(`Unexpected route ${route}`);
+    }
+  });
+  render(<App authenticatedSession={{ token: 'access-token', actorId: 'user-1' }} />);
+  expect(screen.getByRole('heading', { name: 'Agent worker hosting' })).toBeVisible();
+  expect(await screen.findByRole('option', { name: 'Published site A' })).toBeVisible();
+  expect(await screen.findByText('Not running')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Publish worker' })).toBeEnabled();
 });
 
 it('opens the savings preview without requiring deployment access', async () => {

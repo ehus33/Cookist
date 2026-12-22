@@ -9,6 +9,7 @@ export const companyPackages = {
 
 export type CompanyPackage = keyof typeof companyPackages;
 export const companyMarketplacePath = '/agents';
+export const companyAgentHostingPath = '/agents/hosting';
 export const companyPackageByteLimit = 1024;
 const format = 'roolinx-company-agent';
 const version = 1;

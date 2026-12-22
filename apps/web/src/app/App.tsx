@@ -5,7 +5,8 @@ import type { Session } from '../shared/types';
 import { SiteEditor } from '../features/builder/SiteEditor';
 import { CompanyAgents } from '../features/builder/CompanyAgents';
 import { ClientReview } from '../features/builder/ClientReview';
-import { companyMarketplacePath } from '../features/builder/companyPackages';
+import { CompanyAgentHosting } from '../features/builder/CompanyAgentHosting';
+import { companyAgentHostingPath, companyMarketplacePath } from '../features/builder/companyPackages';
 import { LaunchWorkspace } from '../features/builder/LaunchWorkspace';
 import { PublishHistory } from '../features/builder/PublishHistory';
 import { WorkspaceFeedback } from '../features/feedback/WorkspaceFeedback';
@@ -203,6 +204,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   const visibleDeployments = loadedActor === authenticatedSession?.actorId ? deployments : [];
   const launchId = launchDeploymentId(location.pathname);
   const moneyAccountPage = location.pathname === '/money';
+  const companyHostingPage = location.pathname === companyAgentHostingPath;
   const launchSite = currentAccess?.canDelete ? visibleDeployments.find(site => site.id === launchId) : undefined;
   const newDeploymentButton = useRef<HTMLButtonElement>(null);
   const requestVersion = useRef(0);
@@ -659,7 +661,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   const cityDeleteTarget = deploymentView === 'city' && currentAccess?.canDelete &&
     deleteTarget && deleteTarget.id === selectedCitySite?.id ? deleteTarget : null;
 
-  return <main className={`workspace${creating && template === 'builder' ? ' has-page-builder' : ''}${!moneyAccountPage && !launchId && deploymentView === 'city' ? ' has-city-view' : ''}${moneyAccountPage ? ' has-money-page' : ''}`}>
+  return <main className={`workspace${creating && template === 'builder' ? ' has-page-builder' : ''}${!moneyAccountPage && !companyHostingPage && !launchId && deploymentView === 'city' ? ' has-city-view' : ''}${moneyAccountPage ? ' has-money-page' : ''}${companyHostingPage ? ' has-company-workspace' : ''}`}>
     <header>
       <div className="workspace-brand">
         <img src="/roolinx-mascot.svg" width={64} height={64} alt="Roolinx catgirl mascot" />
@@ -675,7 +677,16 @@ export function App({ authenticatedSession, onSignOut, authError }: {
       {authenticatedSession && <> <a className="app-action-link" href="/money">Savings and subscription payments</a></>}
     </p>
     {authError && <p className="error" role="alert">{authError}</p>}
-    {moneyAccountPage ? authenticatedSession
+    {companyHostingPage ? <section className="company-agent-workspace" aria-labelledby="worker-hosting-title">
+      <h2 id="worker-hosting-title">Agent worker hosting</h2>
+      <p>Publish a managed uptime worker for one of your sites. It runs on the server after you close this page.</p>
+      {!authenticatedSession ? <p>Sign in to manage your site workers.</p>
+        : loadError ? <p role="alert">{loadError}</p>
+        : !currentAccess ? <p role="status">Checking deployment access...</p>
+        : <CompanyAgentHosting key={authenticatedSession.actorId} session={authenticatedSession}
+          sites={currentAccess.canDelete ? visibleDeployments.filter(site => site.url && (site.status === 'ready' || site.status === 'running')) : []} />}
+    </section>
+      : moneyAccountPage ? authenticatedSession
       ? <MoneyAccount key={`money:${authenticatedSession.actorId}`} session={authenticatedSession} />
       : <section aria-label="Savings and subscription payments">
         <h2>Savings and subscription payments</h2>

@@ -229,7 +229,7 @@ func (w *deploymentWorker) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if w.dynamicAdminRoute(rw, r, access) || w.customDomainRoute(rw, r, access) || w.builderDesignRoute(rw, r, access) ||
-		w.publishCheckRoute(rw, r, access) || w.publishHistoryRoute(rw, r, access) || w.submissionsRoute(rw, r, access) {
+		w.siteWorkerRoute(rw, r, access) || w.publishCheckRoute(rw, r, access) || w.publishHistoryRoute(rw, r, access) || w.submissionsRoute(rw, r, access) {
 		return
 	}
 	action := "list"

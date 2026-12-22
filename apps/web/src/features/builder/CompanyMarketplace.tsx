@@ -1,4 +1,4 @@
-import { companyPackageDownload, companyPackages, isCompanyPackage } from './companyPackages';
+import { companyAgentHostingPath, companyPackageDownload, companyPackages, isCompanyPackage } from './companyPackages';
 import './companyMarketplace.css';
 
 export function CompanyMarketplace() {
@@ -11,6 +11,7 @@ export function CompanyMarketplace() {
       <p>Free packages for your local Roolinx workspace. These files are not apps or model weights, and no AI runs on this page.</p>
     </div>
     <div className="company-marketplace-content">
+      <p><a className="app-action-link" href={companyAgentHostingPath}>Open worker hosting</a></p>
       <section aria-labelledby="company-package-catalog">
         <h2 id="company-package-catalog">Available packages</h2>
         {Object.entries(companyPackages).map(([id, info]) => isCompanyPackage(id) &&

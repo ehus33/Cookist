@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -71,30 +72,10 @@ func (w *deploymentWorker) checkPublishedSite(rw http.ResponseWriter, r *http.Re
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	// Fetch only the canonical CloudFront URL, with no credentials or redirects.
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, d.URL, nil)
+	page, err := w.fetchPublishedPage(r.Context(), d.URL)
 	if err != nil {
 		return err
 	}
-	res, err := w.client.Do(req)
-	if err != nil {
-		log.Printf("published page request failed for site %s: %v", id, err)
-		return &deploymentError{502, "page_unreachable", "The public page could not be reached. Wait for hosting to finish and try again."}
-	}
-	defer res.Body.Close()
-	contentType, _, err := mime.ParseMediaType(res.Header.Get("Content-Type"))
-	if res.StatusCode != http.StatusOK || err != nil || contentType != "text/html" {
-		return &deploymentError{502, "page_unreachable", "The public page did not return a successful HTML response. Wait for hosting to finish and try again."}
-	}
-	const pageLimit = 2 << 20
-	page, err := io.ReadAll(io.LimitReader(res.Body, pageLimit+1))
-	if err != nil {
-		return err
-	}
-	if len(page) == 0 || len(page) > pageLimit {
-		return &deploymentError{502, "page_unreadable", "The public page is empty or too large to check."}
-	}
-
 	if r.Method == http.MethodGet {
 		rw.Header().Set("Content-Type", "application/json")
 		rw.Header().Set("Cache-Control", "no-store")
@@ -124,4 +105,36 @@ func (w *deploymentWorker) checkPublishedSite(rw http.ResponseWriter, r *http.Re
 	testRequest.Header.Set("Origin", d.URL)
 	w.processSubmission(rw, testRequest, true)
 	return nil
+}
+
+func (w *deploymentWorker) fetchPublishedPage(ctx context.Context, siteURL string) ([]byte, error) {
+	// Fetch only the canonical CloudFront URL, with no credentials or redirects.
+	if !websiteURLPattern.MatchString(siteURL) {
+		return nil, errors.New("invalid published site URL")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, siteURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := w.client.Do(req)
+	if err != nil {
+		if ctx.Err() == nil {
+			log.Printf("published page request failed for %s: %v", siteURL, err)
+		}
+		return nil, &deploymentError{502, "page_unreachable", "The public page could not be reached. Wait for hosting to finish and try again."}
+	}
+	defer res.Body.Close()
+	contentType, _, err := mime.ParseMediaType(res.Header.Get("Content-Type"))
+	if res.StatusCode != http.StatusOK || err != nil || contentType != "text/html" {
+		return nil, &deploymentError{502, "page_unreachable", "The public page did not return a successful HTML response. Wait for hosting to finish and try again."}
+	}
+	const pageLimit = 2 << 20
+	page, err := io.ReadAll(io.LimitReader(res.Body, pageLimit+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(page) == 0 || len(page) > pageLimit {
+		return nil, &deploymentError{502, "page_unreadable", "The public page is empty or too large to check."}
+	}
+	return page, nil
 }

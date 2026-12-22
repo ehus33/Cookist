@@ -1,0 +1,21 @@
+.workspace.has-company-workspace {
+  max-width: 1000px;
+  margin: clamp(20px, 5vw, 56px) auto;
+  padding: 0 clamp(16px, 4vw, 32px);
+}
+.workspace > .company-agent-workspace {
+  display: grid;
+  gap: 12px;
+  margin-top: 24px;
+  padding: clamp(16px, 4vw, 32px);
+  border: 1px solid var(--public-rule);
+}
+.company-site-worker {
+  border-top: 1px solid var(--public-rule);
+  padding-top: 12px;
+}
+.company-site-worker-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

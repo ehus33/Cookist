@@ -6,6 +6,7 @@ import { api, errorMessage } from '../../shared/api';
 import { isSession } from '../../shared/domain';
 import { deploymentLaunchPath, launchDeploymentId } from '../../shared/launchRoute';
 import type { Session } from '../../shared/types';
+import { companyAgentHostingPath } from '../builder/companyPackages';
 import { LegalFooter } from '../legal/LegalFooter';
 import { Signup } from './Signup';
 import { Landing } from './Landing';
@@ -37,7 +38,7 @@ function readConfig() {
 
 export function authReturnPath(state: unknown): string {
   const id = launchDeploymentId(state);
-  return id ? deploymentLaunchPath(id) : state === '/money' ? '/money' : '/';
+  return id ? deploymentLaunchPath(id) : state === '/money' || state === companyAgentHostingPath ? state : '/';
 }
 
 function isSignupEnabled() {

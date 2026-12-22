@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CompanyMarketplace } from './CompanyMarketplace';
+import { CompanyAgentHosting } from './CompanyAgentHosting';
 import { CompanyAgents } from './CompanyAgents';
 import { api } from '../../shared/api';
 import { parseCompanyPackage } from './companyPackages';
@@ -13,6 +14,31 @@ vi.mock('../../shared/api', async importOriginal => ({
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+});
+
+it('publishes a worker for the selected site and lets the owner refresh and pause it', async () => {
+  const session = { actorId: 'operator', token: 'test-token' };
+  const path = '/api/deployments/second/site-worker';
+  const pending = { worker: { status: 'pending' } };
+  vi.mocked(api).mockResolvedValueOnce({ worker: null }).mockResolvedValueOnce({ worker: null })
+    .mockResolvedValueOnce(pending).mockResolvedValueOnce(pending)
+    .mockResolvedValueOnce({ worker: { status: 'healthy', checkedAt: '2026-12-22T12:00:00Z' } })
+    .mockResolvedValue({ worker: null });
+  render(<CompanyAgentHosting session={session} sites={[
+    { id: 'first', name: 'First site', status: 'ready' },
+    { id: 'second', name: 'Second site', status: 'ready' },
+  ]} />);
+  await screen.findByText('Not running');
+  fireEvent.change(screen.getByLabelText('Published site'), { target: { value: 'second' } });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Publish worker' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Publish worker' }));
+  expect(await screen.findByText(/waiting for the first check/)).toBeVisible();
+  expect(api).toHaveBeenCalledWith(path, session, expect.objectContaining({ method: 'POST' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
+  expect(await screen.findByText(/Last check: reachable/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Pause worker' }));
+  expect(await screen.findByText('Not running')).toBeVisible();
+  expect(api).toHaveBeenCalledWith(path, session, expect.objectContaining({ method: 'DELETE' }));
 });
 
 it('offers four downloadable packages and imports a role without sending the file to the gateway', async () => {

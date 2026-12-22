@@ -1,5 +1,19 @@
 # @cookist/web
 
+## 1.24.0
+
+### Minor Changes
+
+- Open Agent Worker Hosting to publish or pause a managed uptime worker for a site you manage. On a gateway with deployments enabled, the worker checks the published page about once a minute, continues after you close the browser, and resumes after a gateway restart. Refresh the status to see the latest result.
+
+  This preview monitors availability. It does not host or repair the site, run uploaded agent packages, or charge for usage.
+
+## 1.23.1
+
+### Patch Changes
+
+- f87fe0c: Test a feature branch before merging by selecting it for private staging and running GitHub Actions CI. Staging deploys the tested commit only if it is still the branch tip. Staging deployments can be paused independently of production.
+
 ## 1.23.0
 
 ### Minor Changes

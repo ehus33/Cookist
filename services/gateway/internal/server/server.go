@@ -500,6 +500,11 @@ func Run() {
 }
 
 func serveUntilShutdown(ctx context.Context, server *http.Server, listener net.Listener, deployments *deploymentWorker) error {
+	workerCtx, cancelWorkers := context.WithCancel(ctx)
+	defer cancelWorkers()
+	if deployments != nil && deployments.root != "" {
+		deployments.startJob(func() { deployments.runSiteWorkers(workerCtx) })
+	}
 	result := make(chan error, 1)
 	go func() { result <- server.Serve(listener) }()
 
@@ -510,6 +515,7 @@ func serveUntilShutdown(ctx context.Context, server *http.Server, listener net.L
 	case serveErr = <-result:
 		served = true
 	}
+	cancelWorkers()
 	// No new jobs can start once all accepted handlers have completed.
 	shutdownErr := server.Shutdown(context.Background())
 	if deployments != nil {

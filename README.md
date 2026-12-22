@@ -612,6 +612,17 @@ Drafts use `GET`, `PUT`, and `DELETE /api/builder-draft`. Designs use
 require authentication and enforce account/organization permissions, as does
 `GET /api/deployments/{id}/submissions/analytics`.
 
+#### Site worker hosting preview
+
+Open `/agents/hosting` and sign in to a gateway
+with deployments configured. Select a manageable published site and click
+**Publish worker** to enable its built-in uptime check. The gateway checks the
+canonical published page on a roughly one-minute interval independently of the
+browser, and resumes enabled checks from deployment storage after a restart.
+Use **Refresh status** to see the last check or **Pause worker** to stop checks.
+This worker monitors the site; it does not serve requests, repair outages, run
+uploaded packages, or incur usage charges.
+
 #### Local Ollama company agents
 
 The public Company Agents marketplace at `/agents` offers four free downloads:
