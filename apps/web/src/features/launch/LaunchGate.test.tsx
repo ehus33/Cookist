@@ -121,7 +121,6 @@ describe('LaunchGate', () => {
 
     visit('/');
     expect(screen.getByRole('timer')).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Staging settings' })).toHaveAttribute('href', '/feature-flags');
 
     visit('/feature-flags');
     expect(screen.getByRole('heading', { name: 'Staging settings' })).toBeVisible();
@@ -131,7 +130,6 @@ describe('LaunchGate', () => {
     visit('/');
     expect(screen.queryByRole('timer')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Staging settings' })).toBeVisible();
 
     visit('/feature-flags');
     const setting = screen.getByRole('combobox', { name: 'Launch countdown' });

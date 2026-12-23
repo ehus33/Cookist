@@ -21,10 +21,7 @@ export function LaunchGate(props: LaunchGateProps) {
     }
     const { value } = readLaunchGateOverride();
     const enabled = value === 'default' ? launchGateDefault : value === 'on';
-    return <>
-      {enabled ? <LaunchCountdown {...props} /> : props.children}
-      {staging && <a className="app-action-link staging-settings-link" href="/feature-flags">Staging settings</a>}
-    </>;
+    return enabled ? <LaunchCountdown {...props} /> : props.children;
   }
   if (flag === 'false') return props.children;
   return <LaunchCountdown {...props} />;
