@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { api, errorMessage } from '../../shared/api';
 import type { Session } from '../../shared/types';
+
+const StripeConnectPanel = import.meta.env.DEV && import.meta.env.VITE_CONNECT_SANDBOX === 'true'
+  ? lazy(() => import('./StripeConnectPanel')) : null;
 
 type MoneyAccountStatus =
   | { status: 'not_configured' }
@@ -75,6 +78,10 @@ export function MoneyAccount({ session }: { session: Session }) {
   const active = account?.status === 'active' ? account : null;
 
   return <section className="money-account" aria-label="Savings and subscription payments">
+    {StripeConnectPanel && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) &&
+      <Suspense fallback={<p role="status">Loading Stripe Connect…</p>}>
+        <StripeConnectPanel session={session} />
+      </Suspense>}
     <div className="money-hero">
       <div className="money-hero-copy">
         <a className="money-back-link" href="/">← Back to workspace</a>

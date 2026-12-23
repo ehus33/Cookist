@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "draft-inspector",
+  "version": "0.1.0",
+  "runtime": {
+    "language": "python",
+    "version": "3.12",
+    "entrypoint": "agent.py:run",
+    "timeoutSeconds": 5
+  },
+  "requestedTools": [],
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "title": { "type": "string", "maxLength": 160 },
+      "body": { "type": "string", "maxLength": 4000 }
+    },
+    "required": ["title", "body"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "wordCount": { "type": "integer", "minimum": 0 },
+      "findings": {
+        "type": "array",
+        "items": { "enum": ["missing_title", "missing_body"] },
+        "uniqueItems": true
+      }
+    },
+    "required": ["wordCount", "findings"],
+    "additionalProperties": false
+  }
+}

@@ -72,6 +72,8 @@ export function SiteBilling({ session, siteId, contact = false, waitlist = false
         {catalog && <li>Product catalog: $10/month</li>}
       </ul>
       <p>Total: ${total}/month per site, before applicable taxes. One fee per feature, not per block.</p>
+      {catalog && <p>Roolinx does not charge a fee per sale. Stripe processing fees for your Payment Links
+        and AWS resource charges are separate.</p>}
       <p>The subscription starts when you complete checkout, before AWS provisioning.
         A failed or unused deployment does not automatically cancel billing.</p>
       <p>Forms share a 1,000-entry inbox and accept up to 30 submissions per minute per form.

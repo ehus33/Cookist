@@ -108,6 +108,9 @@ func validateBuilderDraft(req deploymentRequest) error {
 	if req.Template != "builder" {
 		return errors.New("Saved drafts require the builder template.")
 	}
+	if err := validateReactSite(req, false); err != nil {
+		return err
+	}
 	if req.DraftDeploymentID != "" && !idPattern.MatchString(req.DraftDeploymentID) {
 		return errors.New("The draft edit target must be a valid deployment ID.")
 	}
@@ -211,6 +214,10 @@ func encodeBuilderDesign(req deploymentRequest) ([]byte, error) {
 	if err := validateDeployment(req); err != nil {
 		return nil, err
 	}
+	return encodeBuilderRequest(req)
+}
+
+func encodeBuilderRequest(req deploymentRequest) ([]byte, error) {
 	var data bytes.Buffer
 	encoder := json.NewEncoder(&data)
 	encoder.SetEscapeHTML(false)
@@ -351,7 +358,7 @@ func (w *deploymentWorker) builderDraft(rw http.ResponseWriter, r *http.Request,
 		if !w.checkDraftTarget(rw, access, req.DraftDeploymentID) {
 			return
 		}
-		data, err := json.Marshal(req)
+		data, err := encodeBuilderRequest(req)
 		if err == nil {
 			err = os.MkdirAll(dir, 0700)
 		}
@@ -415,6 +422,9 @@ func (w *deploymentWorker) builderDeploymentDesign(rw http.ResponseWriter, r *ht
 		return
 	}
 	if r.Method == http.MethodGet {
+		if saved.Blocks == nil {
+			saved.Blocks = []pageBlock{}
+		}
 		builderJSON(rw, 200, saved)
 		return
 	}

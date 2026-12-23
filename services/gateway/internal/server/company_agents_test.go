@@ -182,3 +182,66 @@ func TestCompanyAgentCacheIsolationAndExpiry(t *testing.T) {
 		t.Fatal("expired brief was returned")
 	}
 }
+func TestLocalCompanyRuntimeRequiresCognitoAndLoopback(t *testing.T) {
+	models := [3]string{"strategy", "planner", "copywriter"}
+	for _, cfg := range []struct{ host, mode string }{{"0.0.0.0", "cognito"}, {"127.0.0.1", "demo"}} {
+		if _, err := openCompanyAgentRuntime(cfg.host, cfg.mode, models); err == nil {
+			t.Errorf("accepted unsafe company runtime configuration: %+v", cfg)
+		}
+	}
+	if _, err := openCompanyAgentRuntime("127.0.0.1", "cognito", [3]string{"model:cloud", "planner", "copywriter"}); err == nil {
+		t.Error("accepted a cloud model")
+	}
+}
+
+func TestLocalCompanyRuntimeRunsWithoutDeployments(t *testing.T) {
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Header.Get("Authorization") {
+		case "Bearer seller-a":
+			_, _ = w.Write([]byte(`{"actorId":"seller-a"}`))
+		case "Bearer seller-b":
+			_, _ = w.Write([]byte(`{"actorId":"seller-b"}`))
+		default:
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	}))
+	defer core.Close()
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Model  string `json:"model"`
+			Format struct {
+				Required []string `json:"required"`
+			} `json:"format"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Model != "strategy" ||
+			len(req.Format.Required) != 1 || req.Format.Required[0] != "positioning" {
+			t.Errorf("wrong runtime model request: %+v, %v", req, err)
+		}
+		_, _ = w.Write([]byte(`{"done":true,"message":{"content":"{\"positioning\":\"Coffee for commuters.\"}"}}`))
+	}))
+	defer model.Close()
+	agents := newCompanyAgents(model.URL, [3]string{"strategy", "planner", "copywriter"})
+	gateway, err := newGatewayWithLocalFeatures(core.URL, t.TempDir(), nil, nil, nil, agents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := func(method, token, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, companyRuntimePath, strings.NewReader(body))
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		gateway.ServeHTTP(w, r)
+		return w
+	}
+	brief := `{"prompt":"Coffee cart","package":"strategist"}`
+	if w := request(http.MethodPost, "", brief); w.Code != http.StatusUnauthorized {
+		t.Fatalf("signed-out response = %d, want 401", w.Code)
+	}
+	if w := request(http.MethodPost, "seller-a", brief); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Coffee for commuters.") {
+		t.Fatalf("standalone run = %d %s", w.Code, w.Body)
+	}
+	if w := request(http.MethodGet, "seller-b", ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "null" {
+		t.Fatalf("another user's history = %d %s, want empty", w.Code, w.Body)
+	}
+}

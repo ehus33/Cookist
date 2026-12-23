@@ -1,5 +1,13 @@
 # @cookist/web
 
+## 1.26.0
+
+### Minor Changes
+
+- Add a local Company Agents workspace and an experimental offline container runtime for the existing strategist, launch planner, copywriter, and Company Builder workflow. Add a downloadable Draft Inspector starter; it is not hosted or enforced by the company runtime.
+
+  Add a React code editor for eligible static sites, a development-only Money preview and Stripe Connect sandbox panel, and clarify that Roolinx does not charge a per-sale catalog fee. These previews do not enable cloud agent hosting or agent usage billing.
+
 ## 1.25.1
 
 ### Patch Changes

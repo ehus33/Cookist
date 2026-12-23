@@ -1,18 +1,19 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { api, ApiError, errorMessage } from '../../shared/api';
 import type { Session } from '../../shared/types';
 import { companyBundle, companyMarketplacePath, companyPackageByteLimit, companyPackages, isCompanyPackage,
   parseCompanyPackage, type CompanyPackage } from './companyPackages';
+import './companyAgents.css';
 
 type CompanyResult<Draft> = { draft?: Draft; plan?: string[]; positioning?: string; historyId: string; package: CompanyPackage };
-const path = '/api/builder-draft/company-agents';
-
-export function CompanyAgents<Draft>({ session, canApply, isDraft, onApply }: {
+export function CompanyAgents<Draft>({ session, canApply, isDraft, onApply, runtimePreview }: {
   session: Session;
-  canApply: boolean;
+  canApply?: boolean;
   isDraft: (value: unknown) => value is Draft;
-  onApply: (draft: Draft) => void;
+  onApply?: (draft: Draft) => void;
+  runtimePreview?: (draft: Draft) => ReactNode;
 }) {
+  const path = runtimePreview ? '/api/company-agents' : '/api/builder-draft/company-agents';
   const [result, setResult] = useState<CompanyResult<Draft> | null>();
   const [prompt, setPrompt] = useState('');
   const [busy, setBusy] = useState(false);
@@ -21,8 +22,11 @@ export function CompanyAgents<Draft>({ session, canApply, isDraft, onApply }: {
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
   const controller = useRef<AbortController | null>(null);
+  const latestSession = useRef(session);
   const promptTooLong = new TextEncoder().encode(prompt.trim()).length > 1200;
   const activePackage = result?.package ?? selectedPackage;
+
+  useEffect(() => { latestSession.current = session; }, [session]);
 
   useEffect(() => {
     const active = new AbortController();
@@ -31,14 +35,14 @@ export function CompanyAgents<Draft>({ session, canApply, isDraft, onApply }: {
     setError('');
     setBusy(false);
     setImporting(false);
-    void api<unknown>(path, session, { signal: active.signal }).then(value => {
+    void api<unknown>(path, latestSession.current, { signal: active.signal }).then(value => {
       if (active.signal.aborted) return;
       setResult(value === null ? null : parseResult(value, isDraft));
     }).catch(cause => {
       if (!active.signal.aborted) setError(errorMessage(cause));
     });
     return () => active.abort();
-  }, [session, isDraft, reload]);
+  }, [session.actorId, isDraft, path, reload]);
 
   async function importPackage(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
@@ -86,20 +90,36 @@ export function CompanyAgents<Draft>({ session, canApply, isDraft, onApply }: {
     }
   }
 
-  return <section className="builder-share-preview" aria-label="Company agents">
-    <h3>Company agents</h3>
-    <p>Review any local AI results before using them. Nothing is published. <a className="app-inline-link" href={companyMarketplacePath}>Browse agent packages</a>.</p>
+  return <section className="company-agents" aria-label="Company agents">
+    <div className="company-agents-intro">
+      <h3>{runtimePreview ? 'Run a brief' : 'Company agents'}</h3>
+      <p>Review any local AI results before using them. Nothing is published.
+        {!runtimePreview && <> <a className="app-inline-link" href={companyMarketplacePath}>Browse agent packages</a>.</>}
+      </p>
+    </div>
     {error && <p role="alert">{error}</p>}
     {result === undefined ? error
       ? <button type="button" className="secondary" onClick={() => setReload(value => value + 1)}>Reload company workspace</button>
       : <p role="status">Loading company workspace...</p>
       : <>
-        <p role="status">Active package: {companyPackages[activePackage].name}</p>
-        {result ? <p>Clear company history before importing a different package.</p> :
-          <label>Import agent package <input type="file" accept=".json,application/json" onChange={event => void importPackage(event)} disabled={busy || importing} /></label>}
-        <form onSubmit={event => void change(event)}>
+        <div className="company-agent-status">
+          <p role="status">Active package: {companyPackages[activePackage].name}</p>
+          {result && <p>Clear company history before switching packages.</p>}
+        </div>
+        {!result && <div className="company-agent-options">
+          <label>Choose an agent or workflow <select value={selectedPackage} disabled={busy || importing}
+            onChange={event => {
+              const value = event.target.value;
+              if (isCompanyPackage(value)) setSelectedPackage(value);
+            }}>
+            {Object.entries(companyPackages).map(([id, info]) => <option key={id} value={id}>{info.name}</option>)}
+          </select></label>
+          <label>Import agent package <input type="file" accept=".json,application/json" onChange={event => void importPackage(event)} disabled={busy || importing} /></label>
+        </div>}
+        <form className="company-agent-form" onSubmit={event => void change(event)}>
           <label>{result ? 'What should the agents revise?' : 'Company brief'}
-            <textarea rows={3} required value={prompt} onChange={event => setPrompt(event.target.value)} disabled={busy} />
+            <textarea rows={5} required value={prompt} onChange={event => setPrompt(event.target.value)} disabled={busy}
+              placeholder={result ? 'Describe what to change in the current result.' : 'Describe your business, who it serves, and what you offer.'} />
           </label>
           {promptTooLong && <p role="alert">Keep your brief or revision within 1,200 UTF-8 bytes.</p>}
           <div className="builder-draft-actions">
@@ -110,16 +130,20 @@ export function CompanyAgents<Draft>({ session, canApply, isDraft, onApply }: {
           </div>
         </form>
         {busy && <p role="status">Company agents are working. Generation can take a few minutes.</p>}
-        {result?.positioning && <><h4>Company positioning</h4><p>{result.positioning}</p></>}
-        {result?.plan && <>
-          <h4>Launch plan</h4>
-          <ol>{result.plan.map((step, index) => <li key={index}>{step}</li>)}</ol>
-        </>}
-        {result?.draft !== undefined && <>
-          <button type="button" className="secondary" disabled={busy || !canApply}
-            onClick={() => { if (result.draft !== undefined) onApply(result.draft); }}>Open draft in visual builder</button>
-          {!canApply && <p>Finish or cancel the open editor before opening an AI draft.</p>}
-        </>}
+        {result && <div className="company-agent-results">
+          {result.positioning && <section className="company-agent-result">
+            <h4>Company positioning</h4><p>{result.positioning}</p>
+          </section>}
+          {result.plan && <section className="company-agent-result">
+            <h4>Launch plan</h4>
+            <ol>{result.plan.map((step, index) => <li key={index}>{step}</li>)}</ol>
+          </section>}
+          {result.draft !== undefined && (runtimePreview ? runtimePreview(result.draft) : onApply && <div className="company-agent-result">
+            <button type="button" className="secondary" disabled={busy || !canApply}
+              onClick={() => { if (result.draft !== undefined) onApply(result.draft); }}>Open draft in visual builder</button>
+            {!canApply && <p>Finish or cancel the open editor before opening an AI draft.</p>}
+          </div>)}
+        </div>}
       </>}
   </section>;
 }

@@ -9,7 +9,9 @@ export const companyPackages = {
 
 export type CompanyPackage = keyof typeof companyPackages;
 export const companyMarketplacePath = '/agents';
+export const companyAgentWorkspacePath = '/agents/workspace';
 export const companyAgentHostingPath = '/agents/hosting';
+export const isLocalCompanyWorkspace = (hostname: string) => ['localhost', '127.0.0.1', '[::1]'].includes(hostname);
 export const companyPackageByteLimit = 1024;
 const format = 'roolinx-company-agent';
 const version = 1;

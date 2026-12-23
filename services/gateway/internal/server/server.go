@@ -46,6 +46,10 @@ func proxyFor(raw string) (*httputil.ReverseProxy, *url.URL, error) {
 }
 
 func newGateway(coreURL, webDist string, origins []string, deployments *deploymentWorker) (http.Handler, error) {
+	return newGatewayWithLocalFeatures(coreURL, webDist, origins, deployments, nil, nil)
+}
+
+func newGatewayWithLocalFeatures(coreURL, webDist string, origins []string, deployments *deploymentWorker, connect *stripeConnectService, agents *companyAgents) (http.Handler, error) {
 	core, coreTarget, err := proxyFor(coreURL)
 	if err != nil {
 		return nil, err
@@ -161,6 +165,14 @@ func newGateway(coreURL, webDist string, origins []string, deployments *deployme
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
 			if r.URL.Path == "/api/money/account" {
 				moneyAccounts.route(w, r)
+				return
+			}
+			if r.URL.Path == stripeConnectPath {
+				connect.route(w, r, moneyAccounts)
+				return
+			}
+			if r.URL.Path == companyRuntimePath {
+				agents.localRoute(w, r, moneyAccounts)
 				return
 			}
 			if r.URL.Path == workspaceFeedbackPath && deployments == nil {
@@ -358,17 +370,29 @@ func Run() {
 		strings.TrimSpace(os.Getenv("COOKIST_COMPANY_LAUNCH_MODEL")),
 		strings.TrimSpace(os.Getenv("COOKIST_COMPANY_WEBSITE_MODEL")),
 	}
-	if models != [3]string{} {
-		if deployments == nil || !localAccess {
-			log.Fatal("company agents require the deployment worker in loopback-only local access mode")
+	agents, err := openCompanyAgentRuntime(host, mode, models)
+	if err != nil {
+		log.Fatal(err)
+	}
+	switch env("COOKIST_COMPANY_RUNTIME_MODE", "local") {
+	case "local":
+	case "local-container":
+		if agents == nil {
+			log.Fatal("local company agent containers require all three role models")
 		}
-		for _, model := range models {
-			lower := strings.ToLower(model)
-			if model == "" || strings.ContainsAny(model, " \t\r\n") || strings.HasSuffix(lower, ":cloud") || strings.HasSuffix(lower, "-cloud") {
-				log.Fatal("company agents require a local Ollama model name for each role")
-			}
+		container, err := newCompanyContainer(os.Getenv("COOKIST_COMPANY_CONTAINER_IMAGE"), os.Getenv("COOKIST_COMPANY_MODELS_DIR"))
+		if err != nil {
+			log.Fatal(err)
 		}
-		deployments.companyAgents = newCompanyAgents("http://127.0.0.1:11434/api/chat", models)
+		agents.openHost = container.start
+	default:
+		log.Fatal("COOKIST_COMPANY_RUNTIME_MODE must be local or local-container")
+	}
+	if deployments != nil && agents != nil {
+		if !localAccess {
+			log.Fatal("company agents require loopback-only local access when the deployment worker is enabled")
+		}
+		deployments.companyAgents = agents
 	}
 	switch env("COOKIST_CUSTOM_DOMAINS_ENABLED", "false") {
 	case "false":
@@ -447,10 +471,15 @@ func Run() {
 	default:
 		log.Fatal("COOKIST_DATABASE_USAGE_BILLING_ENABLED must be true or false")
 	}
-	handler, err := newGateway(
+	connect, err := openStripeConnect(host, mode, os.Getenv("COOKIST_CONNECT_ROOT"),
+		os.Getenv("COOKIST_CONNECT_RESTRICTED_KEY"), os.Getenv("COOKIST_CONNECT_PUBLISHABLE_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	handler, err := newGatewayWithLocalFeatures(
 		coreURL, env("WEB_DIST", "apps/web/dist"),
 		strings.Split(env("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080"), ","),
-		deployments,
+		deployments, connect, agents,
 	)
 	if err != nil {
 		log.Fatal(err)

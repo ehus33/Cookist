@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, ApiError, errorMessage } from '../shared/api';
 import type { Session } from '../shared/types';
 import { SiteEditor } from '../features/builder/SiteEditor';
 import { CompanyAgents } from '../features/builder/CompanyAgents';
 import { ClientReview } from '../features/builder/ClientReview';
+import { CompanyAgentWorkspace } from '../features/builder/CompanyAgentWorkspace';
 import { CompanyAgentHosting } from '../features/builder/CompanyAgentHosting';
-import { companyAgentHostingPath, companyMarketplacePath } from '../features/builder/companyPackages';
+import { companyAgentHostingPath, companyAgentWorkspacePath, companyMarketplacePath, isLocalCompanyWorkspace } from '../features/builder/companyPackages';
 import { WorkspaceFeedback } from '../features/feedback/WorkspaceFeedback';
 import { isPaymentLink, PublishChecklist } from '../features/builder/PublishChecklist';
 import { deploymentLaunchPath, launchDeploymentId } from '../shared/launchRoute';
@@ -21,10 +22,13 @@ import { DeploymentCity } from '../features/deployments/DeploymentCity';
 import { DeploymentActions } from '../features/deployments/DeploymentActions';
 import { DeploymentLaunch } from '../features/deployments/DeploymentLaunch';
 import { isDeployment, isDeploymentAccess, type Deployment, type DeploymentAccess } from '../features/deployments/deployment';
-import { readDeploymentAccessOverride } from '../features/launch/DevFeatureFlags';
+import { canPreviewMoney, readDeploymentAccessOverride, readMoneyPreview } from '../features/launch/DevFeatureFlags';
 import { DynamicEditor } from '../features/builder/DynamicEditor';
 import { DynamicAdmin } from '../features/builder/DynamicAdmin';
 import { dynamicError, isDynamicConfig, type DynamicConfig } from '../features/builder/dynamicApps';
+import { canConvertToReact, compileReactSite, createReactSite, isReactSite, type ReactSite } from '../features/builder/reactSite';
+
+const ReactSiteEditor = lazy(() => import('../features/builder/ReactSiteEditor'));
 
 type DeploymentTemplate = 'blank' | 'business' | 'storefront' | 'builder';
 type ProductDraft = { id: number; name: string; description: string; price: string; paymentLink: string };
@@ -49,7 +53,7 @@ const siteStyles: { id: SiteStyle; name: string; description: string }[] = [
   { id: 'warm', name: 'Warm', description: 'Cream tones and elegant serif typography.' },
   { id: 'bold', name: 'Bold', description: 'Dark surfaces and vivid purple accents.' },
 ];
-type BuilderDesign = { name: string; region: string; template: 'builder'; style: SiteStyle; businessName: string; listTitle: string; items: string; blocks: PageBlock[]; products?: StoreProduct[]; draftProducts?: Omit<ProductDraft, 'id'>[]; draftDeploymentId?: string; billingSiteId?: string; dynamic?: DynamicConfig };
+type BuilderDesign = { name: string; region: string; template: 'builder'; style: SiteStyle; businessName: string; listTitle: string; items: string; blocks: PageBlock[]; products?: StoreProduct[]; draftProducts?: Omit<ProductDraft, 'id'>[]; draftDeploymentId?: string; billingSiteId?: string; dynamic?: DynamicConfig; react?: ReactSite };
 type DraftPreview = { url: string; expiresAt: string };
 function isDraftPreview(value: unknown): value is DraftPreview {
   if (!value || typeof value !== 'object' || !('url' in value) || typeof value.url !== 'string' || !URL.canParse(value.url)
@@ -66,6 +70,7 @@ function isBuilderDesign(value: unknown): value is BuilderDesign {
     && (design.draftDeploymentId === undefined || (typeof design.draftDeploymentId === 'string' && /^[a-f0-9]{32}$/.test(design.draftDeploymentId)))
     && (design.billingSiteId === undefined || (typeof design.billingSiteId === 'string' && /^[a-f0-9]{32}$/.test(design.billingSiteId)))
     && (design.dynamic === undefined || isDynamicConfig(design.dynamic))
+    && (design.react === undefined || isReactSite(design.react))
     && Array.isArray(design.blocks) && design.blocks.length <= 40 && design.blocks.every(isPageBlock)
     && (design.products === undefined || (Array.isArray(design.products) && design.products.every(product =>
       product && typeof product === 'object' && typeof product.name === 'string' && typeof product.description === 'string'
@@ -130,6 +135,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   const [items, setItems] = useState('');
   const [products, setProducts] = useState<ProductDraft[]>([newProduct(1)]);
   const [blocks, setBlocks] = useState<PageBlock[]>([]);
+  const [reactSite, setReactSite] = useState<ReactSite>();
   const [dynamic, setDynamic] = useState<DynamicConfig>();
   const [dataTarget, setDataTarget] = useState<Deployment | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -165,10 +171,14 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   const canCheckAws = currentAccess?.canCheckAws === true;
   const previewItems = items.split('\n').map(item => item.trim()).filter(Boolean);
   const usesProducts = template === 'storefront' || (template === 'builder' && blocks.some(block => block.type === 'products'));
+  const reactActive = template === 'builder' && reactSite?.enabled === true;
+  const reactEligible = !dynamic && canConvertToReact(blocks);
   const visibleDeployments = loadedActor === authenticatedSession?.actorId ? deployments : [];
   const launchId = launchDeploymentId(location.pathname);
   const moneyAccountPage = location.pathname === '/money';
+  const companyWorkspacePage = location.pathname === companyAgentWorkspacePath;
   const companyHostingPage = location.pathname === companyAgentHostingPath;
+  const moneyEnabled = readMoneyPreview().enabled;
   const launchSite = currentAccess?.canDelete ? visibleDeployments.find(site => site.id === launchId) : undefined;
   const newDeploymentButton = useRef<HTMLButtonElement>(null);
   const requestVersion = useRef(0);
@@ -222,6 +232,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     setBillingLink(null);
     setProducts([newProduct(1)]);
     setBlocks([]);
+    setReactSite(undefined);
     setDynamic(undefined);
     setDataTarget(null);
     setEditingId(null);
@@ -235,7 +246,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     setTemplate('blank');
     setSiteStyle('classic');
     setRegion('us-west-2');
-    if (!authenticatedSession || moneyAccountPage) return;
+    if (!authenticatedSession || moneyAccountPage || companyWorkspacePage) return;
     const session = authenticatedSession;
     const controller = new AbortController();
     let loading = false;
@@ -274,7 +285,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     void load();
     const timer = window.setInterval(() => { void load(); }, 5000);
     return () => { sessionVersion.current++; controller.abort(); window.clearInterval(timer); };
-  }, [authenticatedSession, moneyAccountPage]);
+  }, [authenticatedSession, moneyAccountPage, companyWorkspacePage]);
 
   function recordAwsBlock(error: unknown) {
     if (!canCheckAws || !(error instanceof ApiError)) return false;
@@ -293,6 +304,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     setSelectedCityDeployment(null);
     setMessage(null);
     setDynamic(undefined);
+    setReactSite(undefined);
     setBlocks(previous => previous.reduce((result, block) =>
       ['data-list', 'data-form', 'member-account'].includes(block.type) ? removeBlock(result, block.id) : result, previous));
   }
@@ -309,7 +321,8 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     }
     const submittedProducts: StoreProduct[] = [];
     if (template === 'builder') {
-      const error = dynamicError(dynamic) ?? blockError(blocks, dynamic?.collections);
+      const error = reactActive ? (reactEligible ? null : 'React mode supports static sites only.')
+        : dynamicError(dynamic) ?? blockError(blocks, dynamic?.collections);
       if (error) {
         setMessage({ text: error, error: true });
         return;
@@ -340,12 +353,18 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     setSubmitting(true);
     setMessage(null);
     const version = sessionVersion.current;
+    let sent = false;
     try {
+      const react = template === 'builder' && reactSite
+        ? reactActive ? { ...reactSite, script: await compileReactSite(reactSite) } : reactSite
+        : undefined;
+      if (version !== sessionVersion.current) return;
+      sent = true;
       const result = await api<unknown>(editingId ? `/api/deployments/${editingId}/design` : '/api/deployments', authenticatedSession, {
         method: editingId ? 'PATCH' : 'POST', body: { name, region, template, style: siteStyle, businessName, listTitle, items,
           ...(currentAccess.billingModel === 'site-features' ? { billingSiteId: editingId ?? billingSiteId } : {}),
           ...(usesProducts ? { products: submittedProducts } : {}),
-          ...(template === 'builder' ? { blocks, ...(dynamic ? { dynamic } : {}) } : {}) },
+          ...(template === 'builder' ? { blocks, ...(dynamic ? { dynamic } : {}), ...(react ? { react } : {}) } : {}) },
       });
       if (version !== sessionVersion.current) return;
       if (!isDeployment(result)) throw new Error('The server returned an invalid deployment.');
@@ -356,7 +375,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
       setLoadError('');
       setMessage({ text: editingId ? 'Site update started. The existing URL and infrastructure are retained.' : 'Deployment started. It may take several minutes.', error: false });
     } catch (error) {
-      if (version === sessionVersion.current) setMessage({ text: recordAwsBlock(error)
+      if (version === sessionVersion.current) setMessage({ text: !sent ? `Could not build React site: ${errorMessage(error)}` : recordAwsBlock(error)
         ? 'Deployment not started. Check AWS access before trying again.'
         : `Could not confirm deployment: ${errorMessage(error)} Check the deployment list before trying again.`, error: true });
     } finally {
@@ -375,6 +394,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     setItems(design.items);
     setBlocks(design.blocks);
     setDynamic(design.dynamic);
+    setReactSite(design.react && { enabled: design.react.enabled, source: design.react.source, css: design.react.css });
     setBillingSiteId(design.billingSiteId ?? '');
     const savedProducts = design.draftProducts ?? design.products?.map(product => ({
       name: product.name, description: product.description, price: (product.priceCents / 100).toFixed(2), paymentLink: product.paymentLink,
@@ -388,6 +408,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   function builderDraftBody(): BuilderDesign {
     return { name, region, template: 'builder', style: siteStyle, businessName, listTitle, items, blocks,
       ...(dynamic ? { dynamic } : {}),
+      ...(reactSite ? { react: reactSite } : {}),
       ...(editingId ? { draftDeploymentId: editingId } : {}),
       ...(billingSiteId ? { billingSiteId } : {}),
       draftProducts: products.map(({ name, description, price, paymentLink }) => ({ name, description, price, paymentLink })) };
@@ -417,13 +438,15 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   }
 
   async function previewAction(action: 'create' | 'review' | 'revoke') {
-    if (!authenticatedSession || draftBusy || !currentAccess?.canCreate) return;
+    if (!authenticatedSession || draftBusy || !currentAccess?.canCreate || (reactActive && action !== 'revoke')) return;
     const version = sessionVersion.current;
     setDraftBusy(true);
     setMessage(null);
     try {
+      const design = builderDraftBody();
+      delete design.react;
       const result = await api<unknown>(`/api/builder-draft/preview${action === 'review' ? '?review=1' : ''}`, authenticatedSession,
-        action !== 'revoke' ? { method: 'PUT', body: builderDraftBody() } : { method: 'DELETE' });
+        action !== 'revoke' ? { method: 'PUT', body: design } : { method: 'DELETE' });
       if (version !== sessionVersion.current) return;
       if (action !== 'revoke') {
         if (!isDraftPreview(result)) throw new Error('The server did not confirm a valid preview link.');
@@ -602,7 +625,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   const cityDeleteTarget = deploymentView === 'city' && currentAccess?.canDelete &&
     deleteTarget && deleteTarget.id === selectedCitySite?.id ? deleteTarget : null;
 
-  return <main className={`workspace${creating && template === 'builder' ? ' has-page-builder' : ''}${!moneyAccountPage && !companyHostingPage && !launchId && deploymentView === 'city' ? ' has-city-view' : ''}${moneyAccountPage ? ' has-money-page' : ''}${companyHostingPage ? ' has-company-workspace' : ''}`}>
+  return <main className={`workspace${creating && template === 'builder' ? ' has-page-builder' : ''}${!moneyAccountPage && !companyWorkspacePage && !companyHostingPage && !launchId && deploymentView === 'city' ? ' has-city-view' : ''}${moneyAccountPage ? ' has-money-page' : ''}${companyWorkspacePage || companyHostingPage ? ' has-company-workspace' : ''}`}>
     <header>
       <div className="workspace-brand">
         <img src="/roolinx-mascot.svg" width={64} height={64} alt="Roolinx catgirl mascot" />
@@ -615,8 +638,8 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     </header>
     <nav className="workspace-nav" aria-label="Workspace">
       <a href="/" aria-current={location.pathname === '/' ? 'page' : undefined}>Deployments</a>
-      <a href={companyMarketplacePath} aria-current={companyHostingPage ? 'location' : undefined}>Company Agents</a>
-      {authenticatedSession && <a href="/money" aria-current={moneyAccountPage ? 'page' : undefined}>Money</a>}
+      <a href={companyMarketplacePath} aria-current={companyWorkspacePage || companyHostingPage ? 'location' : undefined}>Company Agents</a>
+      {authenticatedSession && moneyEnabled && <a href="/money" aria-current={moneyAccountPage ? 'page' : undefined}>Money</a>}
     </nav>
     {authError && <p className="error" role="alert">{authError}</p>}
     {companyHostingPage ? <section className="company-agent-workspace" aria-labelledby="worker-hosting-title">
@@ -628,7 +651,14 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         : <CompanyAgentHosting key={authenticatedSession.actorId} session={authenticatedSession}
           sites={currentAccess.canDelete ? visibleDeployments.filter(site => site.url && (site.status === 'ready' || site.status === 'running')) : []} />}
     </section>
-      : moneyAccountPage ? authenticatedSession
+      : companyWorkspacePage ? isLocalCompanyWorkspace(location.hostname) && authenticatedSession
+      ? <CompanyAgentWorkspace key={`company-runtime:${authenticatedSession.actorId}`} session={authenticatedSession} />
+      : <section><h2>Company Agent Runtime</h2><p>Sign in on localhost to use the local agent runtime.</p></section>
+      : moneyAccountPage ? !moneyEnabled
+      ? <section><h2>Money preview is off</h2><p>Money is not available in this browser.</p>
+        {canPreviewMoney() && <p><a className="app-inline-link" href="/feature-flags">Open feature flags</a></p>}
+        <a className="app-inline-link" href="/">Back to workspace</a></section>
+      : authenticatedSession
       ? <MoneyAccount key={`money:${authenticatedSession.actorId}`} session={authenticatedSession} />
       : <section aria-label="Savings and subscription payments">
         <h2>Savings and subscription payments</h2>
@@ -808,7 +838,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
             setProducts(previous => [...previous, product]);
           }}>Add product</button>
         </div>}
-        <fieldset>
+        <fieldset disabled={reactActive}>
           <legend>Choose a site style</legend>
           <div className="site-style-options">
             {siteStyles.map(style => <label key={style.id} className={`site-style-choice${siteStyle === style.id ? ' is-selected' : ''}`}>
@@ -835,10 +865,11 @@ export function App({ authenticatedSession, onSignOut, authError }: {
           <p>Anyone with the link can view a read-only snapshot of your current edits for 24 hours. Creating another link replaces the previous one. This does not save or publish your draft.</p>
           <p>Use a client review link to let anyone holding it comment, approve the snapshot, and download an editable copy. Only share it directly with your client. This never grants access to the live site or its billing.</p>
           {dynamic && <p>Client review copies do not support connected data. Save a private draft instead.</p>}
+          {reactActive && <p>Share links and client reviews are available in Visual mode only. Use Run React preview to test your code privately.</p>}
           <div className="builder-draft-actions">
-            <button type="button" className="secondary" disabled={draftBusy || submitting || !blocks.length}
+            <button type="button" className="secondary" disabled={draftBusy || submitting || reactActive || !blocks.length}
               onClick={() => void previewAction('create')}>Create preview link</button>
-            <button type="button" className="secondary" disabled={draftBusy || submitting || !blocks.length || !!dynamic}
+            <button type="button" className="secondary" disabled={draftBusy || submitting || reactActive || !blocks.length || !!dynamic}
               onClick={() => void previewAction('review')}>Create client review link</button>
             <button type="button" className="secondary" disabled={draftBusy || submitting}
               onClick={() => void previewAction('revoke')}>Revoke preview link</button>
@@ -852,11 +883,26 @@ export function App({ authenticatedSession, onSignOut, authError }: {
           {authenticatedSession && <ClientReview key={`${authenticatedSession.actorId}:${reviewRevision}`} session={authenticatedSession} disabled={draftBusy || submitting} />}
         </section>}
         {template === 'builder' && <>
+          <div className="builder-draft-actions" role="group" aria-label="Builder mode">
+            <button type="button" className="secondary" aria-pressed={!reactActive} disabled={submitting || draftBusy}
+              onClick={() => setReactSite(previous => previous && { ...previous, enabled: false })}>Visual</button>
+            <button type="button" className="secondary" aria-pressed={reactActive} disabled={submitting || draftBusy || !reactEligible}
+              onClick={() => setReactSite(previous => previous ? { ...previous, enabled: true } : createReactSite(name, blocks, siteStyle))}>React code</button>
+          </div>
+          <p className="deployment-notice">{reactEligible
+            ? 'React code starts from your visual design once. The two versions stay separate; the selected mode is published.'
+            : 'React code is available for static pages without forms, product catalogs, or connected data.'}</p>
+        </>}
+        {template === 'builder' && !reactActive && <>
           {!currentAccess?.dynamicEnabled && <p className="deployment-notice">Dynamic apps require the operator to configure the managed data and visitor identity services. Static pages and drafts remain available.</p>}
           {currentAccess?.dynamicEnabled && !currentAccess.canUseDynamic && <p className="deployment-notice">Dynamic apps are not currently available for publishing. Contact your administrator.</p>}
           <DynamicEditor key={`${editingId ?? 'new-design'}-${editorRevision}`} value={dynamic} onChange={setDynamic} disabled={submitting || draftBusy || !currentAccess?.canUseDynamic} editing={!!editingId} />
         </>}
-        {template === 'builder' ? <SiteEditor key={`${editingId ?? 'new-design'}-${editorRevision}`} blocks={blocks} onChange={setBlocks} style={siteStyle} disabled={submitting || draftBusy} catalog={catalogPreview} dynamic={dynamic} /> : <div className="site-preview-block">
+        {template === 'builder' ? reactActive && reactSite
+          ? <Suspense fallback={<p role="status">Loading React editor...</p>}>
+            <ReactSiteEditor key={editorRevision} site={reactSite} onChange={setReactSite} disabled={submitting || draftBusy} />
+          </Suspense>
+          : <SiteEditor key={`${editingId ?? 'new-design'}-${editorRevision}`} blocks={blocks} onChange={setBlocks} style={siteStyle} disabled={submitting || draftBusy} catalog={catalogPreview} dynamic={dynamic} /> : <div className="site-preview-block">
           <h4>Site preview</h4>
           <div className={`site-preview generated-site site-style-${siteStyle}`} role="region" aria-label="Site preview">
             <div className="site-content">
@@ -893,12 +939,13 @@ export function App({ authenticatedSession, onSignOut, authError }: {
           waitlist={template === 'builder' && blocks.some(block => block.type === 'waitlist')}
           catalog={usesProducts} canPurchase={currentAccess.role === 'customer_admin'}
           onSiteId={setBillingSiteId} />}
-        <PublishChecklist pageTitle={template === 'business' || template === 'storefront' ? businessName : name}
+        {reactActive ? <p className="deployment-notice">Run the React preview and check your content, links, and layout before publishing. The visual checklist does not inspect React code.</p>
+        : <PublishChecklist pageTitle={template === 'business' || template === 'storefront' ? businessName : name}
           blocks={template === 'builder' ? blocks : []}
           paymentLinks={usesProducts ? products.map(product => product.paymentLink.trim()) : []}
           emptyContent={template === 'blank' ? 'This template publishes an empty page.'
             : template === 'business' && !previewItems.length ? 'Add items if you want visitors to see a list of offerings.'
-              : template === 'builder' && !blocks.length ? 'Add at least one element.' : ''} />
+              : template === 'builder' && !blocks.length ? 'Add at least one element.' : ''} />}
         <div className="form-actions"><button className="primary" type="submit" disabled={submitting || draftBusy || !authenticatedSession}>{submitting ? 'Starting...' : editingId ? 'Publish changes' : 'Deploy site'}</button>
           <button type="button" className="secondary" disabled={submitting} onClick={() => { setCreating(false); setMessage(null); newDeploymentButton.current?.focus(); }}>Cancel</button></div>
         {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}

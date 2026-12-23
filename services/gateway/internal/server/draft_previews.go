@@ -93,6 +93,10 @@ func (w *deploymentWorker) manageDraftPreview(rw http.ResponseWriter, r *http.Re
 		jsonError(rw, 400, "invalid_draft", err.Error())
 		return
 	}
+	if reactSiteActive(req) {
+		jsonError(rw, 400, "invalid_draft", "Switch to Visual mode to share a preview or request a client review.")
+		return
+	}
 	if len(req.Blocks) == 0 {
 		jsonError(rw, 400, "invalid_draft", "Add at least one element before sharing a preview.")
 		return

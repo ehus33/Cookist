@@ -5,6 +5,12 @@ import { SampleSite } from '../features/builder/SampleSite';
 import { demoDraftKey, demoHandoffKey, readPortableDesign, siteStarters } from '../features/builder/siteStarters';
 import * as apiModule from '../shared/api';
 import { defaultDynamicCollection } from '../features/builder/dynamicApps';
+import type { ReactSite } from '../features/builder/reactSite';
+
+vi.mock('../features/builder/ReactSiteEditor', () => ({
+  default: ({ site, onChange }: { site: ReactSite; onChange: (site: ReactSite) => void }) =>
+    <textarea aria-label="App.tsx editor" value={site.source} onChange={event => onChange({ ...site, source: event.target.value })} />,
+}));
 
 const session = { token: 'test-token', actorId: 'owner' };
 const ownerAccess = { role: 'platform_owner', subscribed: true, paymentRequired: false, canList: true, canCreate: true, canDelete: true };
@@ -442,6 +448,53 @@ it('loads an existing builder site and publishes changes through PATCH without c
   expect(api).not.toHaveBeenCalledWith('/api/deployments', session, expect.objectContaining({ method: 'POST' }));
 });
 
+it('preserves independent React and visual drafts and republishes React on the same deployment', async () => {
+  const id = 'a'.repeat(32);
+  const site = { id, name: 'React Site', region: 'us-west-2', status: 'ready', canEdit: true, url: 'https://example.cloudfront.net' };
+  const design = { name: site.name, region: site.region, template: 'builder', style: 'warm', businessName: '', listTitle: '', items: '',
+    blocks: [{ id: 'intro', type: 'heading', text: 'Visual heading', url: '', alt: '', align: 'left', size: 'medium' }] };
+  let saved: object | undefined;
+  const path = `/api/deployments/${id}/design`;
+  const api = vi.spyOn(apiModule, 'api').mockImplementation(async (request, _session, options) => {
+    if (request === '/api/deployment-access') return ownerAccess;
+    if (request === path) return options?.method === 'PATCH' ? { ...site, status: 'running' } : design;
+    if (request === '/api/deployments' && !options?.method) return [site];
+    if (request === '/api/builder-draft') {
+      if (options?.method === 'PUT') saved = options.body;
+      return { draft: saved };
+    }
+    throw new Error(`Unexpected request: ${request}`);
+  });
+  render(<App authenticatedSession={session} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit React Site' }));
+  const code = await screen.findByRole('button', { name: 'React code' });
+  fireEvent.click(code);
+  const editor = await screen.findByRole('textbox', { name: 'App.tsx editor' });
+  expect(editor).toHaveProperty('value', expect.stringContaining('Visual heading'));
+  expect(screen.getByRole('button', { name: 'Create preview link' })).toBeDisabled();
+  const source = 'export default () => <h1>React heading</h1>;';
+  fireEvent.change(editor, { target: { value: source } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+  await screen.findByText(/Draft saved to your account/);
+  expect(saved).toMatchObject({ blocks: design.blocks, draftDeploymentId: id, react: { enabled: true, source } });
+  expect(saved).not.toHaveProperty('react.script');
+  fireEvent.click(screen.getByRole('button', { name: /^Visual$/ }));
+  expect(screen.getByRole('heading', { name: 'Visual heading' })).toBeVisible();
+  fireEvent.click(code);
+  expect(await screen.findByRole('textbox', { name: 'App.tsx editor' })).toHaveValue(source);
+  fireEvent.change(screen.getByRole('textbox', { name: 'App.tsx editor' }), { target: { value: 'broken' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Load draft' }));
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'App.tsx editor' })).toHaveValue(source));
+  fireEvent.click(screen.getByRole('button', { name: 'Publish changes' }));
+  await screen.findByText(/The existing URL and infrastructure are retained/);
+  expect(api).toHaveBeenCalledWith(path, session, expect.objectContaining({
+    method: 'PATCH', body: expect.objectContaining({
+      blocks: design.blocks, react: expect.objectContaining({ source, script: expect.any(String) }),
+    }),
+  }));
+  expect(api).not.toHaveBeenCalledWith('/api/deployments', session, expect.objectContaining({ method: 'POST' }));
+});
+
 it('saves and publishes connected elements without changing per-site billing', async () => {
   const id = 'a'.repeat(32);
   const site = { id, name: 'Portal', region: 'us-west-2', status: 'ready', canEdit: true };
@@ -457,6 +510,7 @@ it('saves and publishes connected elements without changing per-site billing', a
   fireEvent.click(await screen.findByRole('button', { name: 'Edit Portal' }));
   fireEvent.click(await screen.findByLabelText('Enable data and member accounts'));
   fireEvent.click(screen.getByRole('button', { name: 'Add Connected form' }));
+  expect(screen.getByRole('button', { name: 'React code' })).toBeDisabled();
   expect(screen.getByText('Connected to Requests')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Create client review link' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));

@@ -114,6 +114,21 @@ to show it again. Use `.\scripts\start.ps1` for the local gateway build: its exe
 goes in the ignored `.tools/` directory. Bare `go build` outputs in the gateway
 source folder are also ignored; binaries are not source files.
 
+## Edit a static site in React
+
+In the Visual Builder, select **React code** to generate editable `App.tsx` and
+`styles.css` from your current layout and theme. Use **Run React preview** to
+try the code in a sandboxed frame, and **Save draft** to keep both versions.
+The code is generated once: later visual edits do not rewrite it, and React edits
+do not change the visual layout.
+
+Publishing uses the selected mode. **Publish changes** on an existing site
+keeps its URL and infrastructure. React mode supports static sites and React
+imports only; managed forms, product catalogs, connected data and shareable
+review links remain in Visual mode. The editor runs in the browser without a
+terminal or package installer. Staging environments with publishing disabled
+can still preview code but cannot provision or update a live site.
+
 ## Run on Windows
 
 Requires Node.js 22.12+ (or 24+), Yarn 1.22.22, JDK 17, and Go 1.24+. Run:
@@ -371,6 +386,8 @@ at **+$5/month**, or both form types at **+$8/month**, and a catalog at **+$10/m
 For example, a store costs $19/month including hosting, and all features cost
 $27/month. These are USD subscriptions; existing themes, layout elements and edits
 do not add charges. Each feature is charged once per site, not once per block.
+Roolinx charges no per-sale fee for the catalog. Sellers use their own Stripe
+Payment Links and pay Stripe processing fees; AWS resource charges are separate.
 The server calculates the package price; the browser never supplies price IDs,
 amounts, customers or organization IDs.
 
@@ -407,6 +424,43 @@ is not included. Review these lifecycle limitations before enabling this mode pu
 This feature model does not deploy or enable live Stripe payments. Database
 cost attribution, customer-data migration, and usage-billing readiness remain
 separate prerequisites, not something this feature model bypasses.
+
+## Stripe Connect localhost sandbox
+
+Money is hidden by default. Turn on **Money preview** in `/feature-flags` on
+loopback Vite or `staging.trymachi.com`. The setting is per browser and cannot
+enable production Money, grant API access, or connect a financial partner.
+
+The signed-in **Money** tab can embed Stripe onboarding, account notices,
+read-only payments, and payout history for US test merchants. This creates a
+new sandbox account per Cookist user; it does not connect or migrate existing
+live Payment Links. Use only test onboarding details.
+
+1. In **Cookist Connect Sandbox**, use a restricted test key with write
+   permissions for connected accounts and Account Sessions, and obtain the
+   publishable test key from the same sandbox. Stripe CLI login is separate
+   from the application's credentials. Pass the restricted key to the local
+   gateway process as `COOKIST_CONNECT_RESTRICTED_KEY` through your local
+   secrets workflow. Never put it in a `VITE_` variable, source, or a command
+   that saves its value in shell history. Set
+   `COOKIST_CONNECT_PUBLISHABLE_KEY` on the gateway as well.
+2. Run core and gateway with Cognito using the [auth configuration](#auth-environment-configuration).
+   The gateway must bind to loopback (`HOST=127.0.0.1`). Set
+   `COOKIST_CONNECT_ROOT` to a private, persistent absolute directory dedicated
+   to this sandbox. Run only one gateway writer. Keep the mapping files across
+   restarts and key rotation; if a create request remains unresolved for 23
+   hours, reconcile it in the sandbox before clearing its pending mapping.
+3. Start Vite with `VITE_CONNECT_SANDBOX=true` and point
+   `VITE_DEV_GATEWAY_PORT` at that gateway, not the demo-mode Docker gateway.
+   Use the same loopback origin as the Cognito app client's registered
+   `/auth/callback` and sign-out URLs. Open `/money`, sign in, and select
+   **Open Stripe sandbox**. Account Sessions are issued only to signed-in
+   users, expire, and are not cached.
+
+This pilot creates no charges or payouts and does not change bank payout
+schedules. Live Connect, Treasury, and rewards are not enabled. Before a live
+rollout, add signed Connect webhooks and review capability status and production
+storage.
 
 ## Savings account and subscription funding (partner-gated)
 
@@ -673,9 +727,44 @@ Drafts use `GET`, `PUT`, and `DELETE /api/builder-draft`. Designs use
 require authentication and enforce account/organization permissions, as does
 `GET /api/deployments/{id}/submissions/analytics`.
 
-#### Site worker hosting preview
+#### Local Ollama company agents
 
-Open `/agents/hosting` and sign in to a gateway
+The public Company Agents marketplace at `/agents` lists three specialists
+(Strategist, Launch Planner, Website Copywriter) and Company Builder, a workflow
+that runs the three in order. Downloads are optional presets: versioned JSON
+references, not executable agents, prompts, or model weights.
+
+An agent definition specifies an objective, model, input and output contracts,
+and which tools it may use. A runtime host authenticates the caller, owns
+execution and state, enforces tool permissions and budgets, and returns validated
+results. The current runtime runs model-backed roles with bounded execution and
+explicit handoffs. Company Builder is a fixed workflow, not an autonomous agent.
+A future tool-using role should start with a bounded read-only tool such as draft
+inspection and report what it actually did. Publishing or other external writes
+require separate authorization and explicit user approval.
+
+**Python agent starter:** The marketplace also links to the three files for
+Draft Inspector in [`apps/web/public/agent-template`](apps/web/public/agent-template).
+`agent.py` implements `run(payload, context)`, `agent.json` declares the
+entry point, schemas, requested tools and runtime limit, and `marketplace.json`
+supplies the listing and a sample run. The two manifests reference the same
+agent version. The template is deterministic, uses only the Python standard
+library, and requests no tools.
+
+Run the listing example with Python 3.12 from the repository root in PowerShell:
+
+```powershell
+$template = 'apps\web\public\agent-template'
+$listing = Get-Content "$template\marketplace.json" -Raw | ConvertFrom-Json
+$listing.examples[0].input | ConvertTo-Json -Compress | python "$template\agent.py"
+```
+
+The CLI accepts one JSON input on stdin and returns one JSON result on stdout.
+The template is not wired into the local Ollama runner or hosted as its own
+service. The runtime manifest is a declaration; a future Cookist-managed worker
+must enforce its limits and grants outside the agent process.
+
+**Site worker hosting preview:** Open `/agents/hosting` and sign in to a gateway
 with deployments configured. Select a manageable published site and click
 **Publish worker** to enable its built-in uptime check. The gateway checks the
 canonical published page on a roughly one-minute interval independently of the
@@ -684,18 +773,10 @@ Use **Refresh status** to see the last check or **Pause worker** to stop checks.
 This worker monitors the site; it does not serve requests, repair outages, run
 uploaded packages, or incur usage charges.
 
-#### Local Ollama company agents
-
-The public Company Agents marketplace at `/agents` offers four free downloads:
-Company Strategist, Launch Planner, Website Copywriter, and Company Builder.
-The last package runs all three roles in sequence. Each download is a versioned
-JSON reference to a built-in role or bundle, not code, prompts, or model weights.
-Browsing and downloading do not require signing in and do not run models.
-
-This optional workflow is for a native, loopback-only gateway, not the hosted
-workspace or Docker Compose. Configure the existing Cognito deployment worker,
-set `HOST=127.0.0.1` and `COOKIST_DEPLOYMENT_ACCESS_MODE=local`, and keep the
-gateway off public proxies. Start Ollama on `127.0.0.1:11434` with
+Run a native, loopback-only gateway with `HOST=127.0.0.1`, Cognito mode, and
+matching core authentication. The standalone runtime does not need the deployment
+worker, Terraform, or AWS publishing access. Keep the gateway off public proxies.
+Start Ollama on `127.0.0.1:11434` with
 [`OLLAMA_NO_CLOUD=1`](https://docs.ollama.com/faq) set on the Ollama process.
 Pull local models that support JSON responses. In the gateway's `.env`, set:
 
@@ -708,19 +789,51 @@ COOKIST_COMPANY_WEBSITE_MODEL=llama3.2:3b
 Use installed model names; roles can share a model. Leave all three settings
 empty to disable the feature. Restart the gateway with `.\scripts\start.ps1`.
 
-In **Company agents**, describe the business, audience, and offer. The
+For an **experimental local-only** on-demand container instead of the existing
+Ollama server, configure the three model names above and set:
+
+```dotenv
+COOKIST_COMPANY_RUNTIME_MODE=local-container
+COOKIST_COMPANY_CONTAINER_IMAGE=sha256:<local-image-id>
+COOKIST_COMPANY_MODELS_DIR=<absolute-local-model-directory>
+```
+
+Use the immutable ID of an already-installed, trusted Ollama image containing
+Ollama, Bash and `timeout`; `docker image inspect ollama/ollama:latest --format
+'{{.Id}}'` displays the ID. The model directory must already contain the chosen
+models and must not contain commas. No image or model is pulled. Each run starts
+one offline Docker container with a read-only model mount, a read-only root,
+2 CPUs, 4 GiB memory, a process limit and a 270-second lifetime. The runtime
+has a four-minute request deadline; CPU-only workflows can approach or exceed it.
+The runtime removes the container after the run, including failed runs; inspect
+gateway logs if cleanup fails. Docker or host failure may still require operator
+recovery. This is a trusted local development preview, not production isolation,
+hosted cloud execution, usage metering, or payment.
+
+The server-owned package contract selects only the existing strategist, planner
+and copywriter roles and their fixed order. Uploaded presets select a supported
+package; they do not supply executable code or grant tools. The separate Python
+starter manifest is not enforced by this runtime. When the deployment worker is
+also enabled, container mode requires the loopback-only local access mode described
+below; it does not enable customer billing.
+
+On localhost, choose **Open local agent runtime** from `/agents`, or visit
+`/agents/workspace`. After signing in, choose a role or workflow and describe
+the business, audience, and offer. The
 strategist passes positioning to the launch planner; the website agent receives
 both. The workflow produces a launch checklist and text-only landing page.
-To run a single role instead, use **Import agent package** in the local
-workspace before generating. Standalone roles use the brief directly and
-return only positioning, a launch plan, or an editable page, respectively.
+Standalone roles use the brief directly and return positioning, a launch plan,
+or a text-only page preview. The page builder integration remains available
+when the deployment worker is configured in local access mode; choosing
+**Import agent package** there is optional.
 **Refine draft and plan** gives the agents the original brief and their previous
 completed handoffs. **Open draft in visual builder** loads the result into a
 new editor. Use **Save draft** to keep edits. The agents never publish a site,
 send messages, or provision resources.
 
-The gateway keeps one private, ephemeral company workspace per signed-in user
-and tenant. The cache holds up to 16 workspaces and expires each one an hour
+The gateway keeps private, ephemeral histories scoped to the signed-in user in
+the standalone runtime and to the user and tenant in the deployment workspace.
+The shared cache holds up to 16 workspaces and expires each one an hour
 after its last successful run; it is also lost on gateway restart.
 Use **Clear company history** before starting a different company or switching
 packages. This does not delete a separately saved builder draft. Manual builder edits are not sent
@@ -1464,7 +1577,10 @@ or localhost.
 
 Vite proxies API requests to the loopback gateway on port `8080` by default.
 To use a separate local gateway, set `VITE_DEV_GATEWAY_PORT` to its port in
-`apps/web/.env.local`.
+`apps/web/.env.local` and restart Vite. If Cognito returns to the app but sign-in
+does not stick, check that the proxy is reaching the Cognito-mode gateway and
+core, not a demo-mode stack on `8080`. A healthy demo gateway does not validate
+Cognito sessions.
 
 Until January 4, 2027 at midnight Pacific Time (08:00 UTC), the web app shows
 the launch countdown and a **Join the waitlist** dialog. The form collects an

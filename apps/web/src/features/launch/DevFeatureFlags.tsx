@@ -2,6 +2,20 @@ import { useState } from 'react';
 
 const storageKey = 'roolinx.dev.launch-gate';
 const deploymentAccessKey = 'roolinx.dev.deployment-access';
+const moneyPreviewKey = 'roolinx.dev.money-preview';
+
+export function canPreviewMoney() {
+  return canPreviewDeploymentAccess() || window.location.hostname === 'staging.trymachi.com';
+}
+
+export function readMoneyPreview(): { enabled: boolean; error: string } {
+  if (!canPreviewMoney()) return { enabled: false, error: '' };
+  try {
+    return { enabled: window.localStorage.getItem(moneyPreviewKey) === 'on', error: '' };
+  } catch {
+    return { enabled: false, error: 'Browser storage is unavailable. Money preview is off.' };
+  }
+}
 
 function canPreviewDeploymentAccess() {
   return import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
@@ -31,6 +45,17 @@ export function readLaunchGateOverride(): { value: ReturnType<typeof parseOverri
 export function DevFeatureFlags({ launchGateDefault, staging = false }: { launchGateDefault: boolean; staging?: boolean }) {
   const [override, setOverride] = useState(readLaunchGateOverride);
   const [deployment, setDeployment] = useState(readDeploymentAccessOverride);
+  const [money, setMoney] = useState(readMoneyPreview);
+
+  function changeMoneyPreview(enabled: boolean) {
+    try {
+      if (enabled) window.localStorage.setItem(moneyPreviewKey, 'on');
+      else window.localStorage.removeItem(moneyPreviewKey);
+      setMoney({ enabled, error: '' });
+    } catch {
+      setMoney(previous => ({ ...previous, error: 'Could not save this setting. No change was made.' }));
+    }
+  }
 
   function changeDeploymentAccess(readOnly: boolean) {
     try {
@@ -64,6 +89,11 @@ export function DevFeatureFlags({ launchGateDefault, staging = false }: { launch
     </label>
     <p>When on, the countdown is shown until the scheduled launch.</p>
     {override.error && <p role="alert">{override.error}</p>}
+    {canPreviewMoney() && <>
+      <label><input type="checkbox" checked={money.enabled} onChange={event => changeMoneyPreview(event.target.checked)} /> Money preview</label>
+      <p>Shows Money for signed-in users in this browser. It does not activate a financial partner or grant server access.</p>
+      {money.error && <p role="alert">{money.error}</p>}
+    </>}
     {canPreviewDeploymentAccess() && <>
       <label>Deployment access{' '}
         <select value={deployment.readOnly ? 'read-only' : 'regular'} onChange={event => changeDeploymentAccess(event.target.value === 'read-only')}>

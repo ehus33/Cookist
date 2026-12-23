@@ -113,6 +113,15 @@ func summarizePublishHistory(history []publishRevision) []publishSummary {
 				((hasProductCatalog(before.Blocks) || hasProductCatalog(after.Blocks)) && before.BusinessName != after.BusinessName) {
 				changes = append(changes, "Product catalog changed")
 			}
+			if reactSiteActive(before) != reactSiteActive(after) {
+				if reactSiteActive(after) {
+					changes = append(changes, "Switched to React code")
+				} else {
+					changes = append(changes, "Switched to Visual mode")
+				}
+			} else if reactSiteActive(after) && *before.React != *after.React {
+				changes = append(changes, "React code or styles changed")
+			}
 			if len(changes) == 0 {
 				changes = append(changes, "No design changes")
 			}

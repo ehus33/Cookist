@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CompanyMarketplace } from './CompanyMarketplace';
-import { CompanyAgentHosting } from './CompanyAgentHosting';
 import { CompanyAgents } from './CompanyAgents';
+import { CompanyAgentWorkspace } from './CompanyAgentWorkspace';
+import { CompanyAgentHosting } from './CompanyAgentHosting';
 import { api } from '../../shared/api';
 import { parseCompanyPackage } from './companyPackages';
 
@@ -14,6 +15,16 @@ vi.mock('../../shared/api', async importOriginal => ({
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+});
+
+it('provides the Python starter files separately from the runnable presets', () => {
+  render(<CompanyMarketplace />);
+  const starter = within(screen.getByRole('list', { name: 'Python agent starter files' }));
+  for (const file of ['agent.py', 'agent.json', 'marketplace.json']) {
+    const link = starter.getByRole('link', { name: file });
+    expect(link).toHaveAttribute('href', `/agent-template/${file}`);
+    expect(link).toHaveAttribute('download');
+  }
 });
 
 it('publishes a worker for the selected site and lets the owner refresh and pause it', async () => {
@@ -83,4 +94,37 @@ it.each([
   expect(() => parseCompanyPackage(JSON.stringify({
     format: 'roolinx-company-agent', version: 1, package: 'strategist', ...overrides,
   }))).toThrow('supported Company Agents version 1 package');
+});
+
+it('runs a selected role in the local runtime without a package or deployment permission', async () => {
+  const session = { actorId: 'operator', token: 'test-token' };
+  vi.mocked(api).mockResolvedValueOnce(null).mockResolvedValueOnce({
+    package: 'strategist', historyId: 'current', positioning: 'Coffee for commuters.',
+  });
+  render(<CompanyAgentWorkspace session={session} />);
+  fireEvent.change(await screen.findByLabelText('Choose an agent or workflow'), { target: { value: 'strategist' } });
+  fireEvent.change(screen.getByLabelText('Company brief'), { target: { value: 'Coffee carts' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Run agent' }));
+  expect(await screen.findByText('Coffee for commuters.')).toBeVisible();
+  expect(api).toHaveBeenLastCalledWith('/api/company-agents', session, expect.objectContaining({
+    method: 'POST', body: { prompt: 'Coffee carts', historyId: '', package: 'strategist' },
+  }));
+});
+
+it('keeps an in-flight run when the same user refreshes their access token', async () => {
+  const session = { actorId: 'operator', token: 'test-token' };
+  let finish: (value: unknown) => void = () => { throw new Error('The model request did not start.'); };
+  vi.mocked(api).mockResolvedValue(null).mockImplementationOnce(async () => null)
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const { rerender } = render(<CompanyAgentWorkspace session={session} />);
+  fireEvent.change(await screen.findByLabelText('Choose an agent or workflow'), { target: { value: 'strategist' } });
+  fireEvent.change(screen.getByLabelText('Company brief'), { target: { value: 'Coffee carts' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Run agent' }));
+  const run = vi.mocked(api).mock.calls[1][2];
+  rerender(<CompanyAgentWorkspace session={{ ...session, token: 'renewed-token' }} />);
+  expect(run?.signal?.aborted).toBe(false);
+  finish({ package: 'strategist', historyId: 'current', positioning: 'Coffee for commuters.' });
+  expect(await screen.findByText('Coffee for commuters.')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear company history' }));
+  expect(api).toHaveBeenLastCalledWith('/api/company-agents', { ...session, token: 'renewed-token' }, expect.objectContaining({ method: 'DELETE' }));
 });
