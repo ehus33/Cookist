@@ -1,5 +1,11 @@
 # @cookist/web
 
+## 1.25.1
+
+### Patch Changes
+
+- Improve demo link contrast and staging navigation styling.
+
 ## 1.25.0
 
 ### Minor Changes
