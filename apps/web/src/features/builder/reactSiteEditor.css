@@ -1,0 +1,17 @@
+.react-site-editor {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+}
+
+.react-site-code {
+  height: 24rem;
+  overflow: hidden;
+}
+
+.react-site-editor iframe {
+  width: 100%;
+  min-height: 26rem;
+  border: 0;
+  background: white;
+}

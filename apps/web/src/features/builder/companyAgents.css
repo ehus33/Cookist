@@ -10,6 +10,22 @@
   padding: clamp(16px, 4vw, 32px);
   border: 1px solid var(--public-rule);
 }
+.company-agent-workspace > :is(h2, p),
+.company-agents :is(h3, h4, h5, p) { margin: 0; }
+.company-agent-workspace > p,
+.company-agents-intro > p,
+.company-agent-status > p + p { color: var(--public-muted); line-height: 1.5; }
+.workspace .company-agents {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+}
+.company-agent-workspace > .company-agents {
+  margin: 4px 0 0;
+  padding: 16px 0 0;
+  border-top: 1px solid var(--public-rule);
+  border-radius: 0;
+}
 .company-site-worker {
   border-top: 1px solid var(--public-rule);
   padding-top: 12px;
@@ -19,3 +35,70 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+.company-agents-intro, .company-agent-form { display: grid; gap: 10px; }
+.company-agent-status, .company-agent-options, .company-agent-results {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.company-agent-options, .company-agent-results {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  align-items: start;
+}
+.company-agent-status {
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f5f2eb;
+  font-size: .9rem;
+}
+.company-agent-status > [role="status"] { font-weight: 600; }
+.company-agents label { display: grid; min-width: 0; gap: 7px; font-weight: 600; }
+.company-agents :is(textarea, select, input[type="file"]) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #c8cbc2;
+  border-radius: 8px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-weight: 400;
+}
+.company-agents textarea {
+  min-height: 9rem;
+  background: #fdfcf9;
+  line-height: 1.5;
+  resize: vertical;
+}
+.company-agents input[type="file"]::file-selector-button {
+  margin-inline-end: 8px;
+  border: 0;
+  border-radius: 4px;
+  background: #ebede7;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.company-agents > button { justify-self: start; }
+.company-agents .company-agent-result {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--public-rule);
+  border-radius: 8px;
+  background: #fdfcf9;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.company-agent-result ol {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+.company-agent-draft h5 { font: 400 1.4rem/1.2 var(--public-display); }

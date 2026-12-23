@@ -34,6 +34,9 @@
 }
 .company-package-guide ol { display: grid; gap: 10px; margin-block: 0; padding-inline-start: 1.25rem; }
 .company-package-guide p { margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--public-rule); }
+.company-starter-files { display: grid; gap: 0; margin-bottom: 0; padding: 0; list-style: none; }
+.company-starter-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-block: 8px; border-top: 1px solid var(--public-rule); color: var(--public-muted); }
+.company-starter-files a { display: inline-flex; align-items: center; min-height: 44px; font-size: .875rem; font-weight: 600; }
 @media (max-width: 760px) {
   .company-marketplace-header { min-height: 66px; }
   .company-marketplace-content { grid-template-columns: minmax(0, 1fr); }

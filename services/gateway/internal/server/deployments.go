@@ -40,6 +40,7 @@ type deploymentRequest struct {
 	DraftDeploymentID string                `json:"draftDeploymentId,omitempty"`
 	BillingSiteID     string                `json:"billingSiteId,omitempty"`
 	Dynamic           *dynamicConfig        `json:"dynamic,omitempty"`
+	React             *reactSiteDesign      `json:"react,omitempty"`
 }
 
 type builderProductDraft struct {
@@ -290,8 +291,17 @@ func validateDeployment(req deploymentRequest) error {
 		(req.Template == "business" && (strings.TrimSpace(req.BusinessName) == "" || strings.TrimSpace(req.ListTitle) == "")) {
 		return errors.New("Complete the required fields and select a valid template and region.")
 	}
+	if err := validateReactSite(req, true); err != nil {
+		return err
+	}
 	if req.Template == "builder" {
-		if err := validatePageBlocks(req.Blocks); err != nil {
+		if reactSiteActive(req) {
+			visual := req
+			visual.React = nil
+			if err := validateBuilderDraft(visual); err != nil {
+				return err
+			}
+		} else if err := validatePageBlocks(req.Blocks); err != nil {
 			return err
 		}
 		if err := validateDynamicBlocks(req); err != nil {
@@ -990,6 +1000,9 @@ func terraformVariables(req deploymentRequest, account, id string) ([]byte, erro
 	}
 	page := `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` + policy + `<link rel="icon" type="image/svg+xml" href="` + siteFaviconURL + `"><title>` + title +
 		`</title><style>` + css + `</style></head>` + body + content + analytics + `</body></html>`
+	if reactSiteActive(req) {
+		page = renderReactSite(title, req.React.Script)
+	}
 	return json.MarshalIndent(map[string]string{
 		"account_id": account, "deployment_id": id, "region": req.Region, "page_html": page,
 	}, "", "  ")

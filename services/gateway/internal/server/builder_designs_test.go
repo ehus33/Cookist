@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -35,7 +36,8 @@ func TestBuilderDraftIncompleteRoundTripAndIdentityIsolation(t *testing.T) {
 	req := deploymentRequest{Template: "builder", Blocks: []pageBlock{
 		{ID: "unfinished", Type: "button", URL: "https://", Align: "left", Size: "medium"},
 		{ID: "form", Type: "contact", Align: "left", Size: "medium", Beside: true},
-	}, DraftProducts: []builderProductDraft{{Price: "19.", PaymentLink: "https://buy."}}}
+	}, DraftProducts: []builderProductDraft{{Price: "19.", PaymentLink: "https://buy."}},
+		React: &reactSiteDesign{Source: "export default function App(", CSS: "body { color: red }"}}
 	data, _ := json.Marshal(req)
 	rec := builderRouteRequest(t, w, access, "PUT", "/api/builder-draft", string(data))
 	if rec.Code != 200 {
@@ -185,11 +187,22 @@ func safeBuilderTestPlan() []byte {
 }
 
 func TestBuilderUpdateUsesSafeSavedPlanAndPreservesIdentity(t *testing.T) {
+	t.Run("visual", func(t *testing.T) { testBuilderUpdatePreservesIdentity(t, false) })
+	t.Run("react", func(t *testing.T) { testBuilderUpdatePreservesIdentity(t, true) })
+}
+
+func testBuilderUpdatePreservesIdentity(t *testing.T, react bool) {
 	w, _ := testWorker(t)
 	d, req := builderPublishedFixture(t, w)
 	dir := filepath.Join(w.root, d.ID)
 	oldVars, _ := os.ReadFile(filepath.Join(dir, "terraform.tfvars.json"))
 	req.Name, req.Style, req.Blocks[0].Text = "Edited <site>", "warm", "Edited <script>alert(1)</script>"
+	expectedHTML := "&lt;script&gt;"
+	if react {
+		script := base64.StdEncoding.EncodeToString([]byte(`console.log("</script>")`))
+		req.React = &reactSiteDesign{Enabled: true, Source: "export default () => <h1>React</h1>", CSS: "h1 {color:red}", Script: script}
+		expectedHTML = `<script src="data:text/javascript;base64,` + script + `"></script>`
+	}
 	expected, err := terraformVariables(req, w.account, d.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -221,7 +234,8 @@ func TestBuilderUpdateUsesSafeSavedPlanAndPreservesIdentity(t *testing.T) {
 			var candidateVars map[string]string
 			decodeErr := json.Unmarshal(value, &candidateVars)
 			if readErr != nil || string(value) != string(expected) || string(live) != string(oldVars) ||
-				decodeErr != nil || !strings.Contains(candidateVars["page_html"], "&lt;script&gt;") {
+				decodeErr != nil || !strings.Contains(candidateVars["page_html"], expectedHTML) ||
+				(react && strings.Contains(candidateVars["page_html"], req.Blocks[0].Text)) {
 				t.Errorf("candidate must contain desired safe HTML without changing live variables: %v", readErr)
 			}
 			return nil, os.WriteFile(planned, []byte("saved plan"), 0600)
@@ -268,6 +282,12 @@ func TestBuilderUpdateUsesSafeSavedPlanAndPreservesIdentity(t *testing.T) {
 	saved, err := readBuilderDesign(dir)
 	if err != nil || string(newVars) != string(expected) || !reflect.DeepEqual(saved, req) {
 		t.Fatalf("updated design/variables not saved: %+v %v", saved, err)
+	}
+	if react {
+		history, err := readPublishHistory(dir, updated, saved)
+		if err != nil || !strings.Contains(strings.Join(summarizePublishHistory(history)[0].Changes, ", "), "Switched to React code") {
+			t.Fatalf("React publication not reflected in history: %v", err)
+		}
 	}
 	if _, err := os.Stat(planned); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("owned saved plan was not cleaned up")

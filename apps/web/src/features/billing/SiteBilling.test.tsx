@@ -28,6 +28,16 @@ it('bundles forms once, excludes client prices and retains checkout after reserv
   expect(screen.getByRole('button', { name: "Manage or cancel this site's subscription" })).toBeInTheDocument();
 });
 
+it('explains sale fees and separate provider costs only when a catalog is selected', () => {
+  const view = render(<SiteBilling session={session} siteId={siteId} catalog />);
+  expect(screen.getByText('Total: $19/month per site, before applicable taxes. One fee per feature, not per block.')).toBeInTheDocument();
+  expect(screen.getByText(/Roolinx does not charge a fee per sale/)).toHaveTextContent(
+    'Stripe processing fees for your Payment Links and AWS resource charges are separate.',
+  );
+  view.rerender(<SiteBilling session={session} siteId={siteId} />);
+  expect(screen.queryByText(/Roolinx does not charge a fee per sale/)).not.toBeInTheDocument();
+});
+
 it('discards checkout links for a changed feature selection and reports untrusted URLs', async () => {
   const api = vi.spyOn(apiModule, 'api').mockResolvedValue({
     siteId, url: 'https://checkout.stripe.com/c/pay/site',

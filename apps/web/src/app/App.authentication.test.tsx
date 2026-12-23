@@ -1,12 +1,23 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as apiModule from '../shared/api';
 import { App } from './App';
+import { DevFeatureFlags } from '../features/launch/DevFeatureFlags';
 import { authReturnPath } from '../features/auth/Authentication';
+
+beforeEach(() => {
+  const entries = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => entries.get(key) ?? null,
+    setItem: (key: string, value: string) => entries.set(key, value),
+    removeItem: (key: string) => entries.delete(key),
+  });
+});
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   window.history.replaceState(null, '', '/');
 });
 
@@ -43,7 +54,19 @@ it('keeps the worker hosting deep link through sign-in and loads eligible sites 
   expect(screen.getByRole('button', { name: 'Publish worker' })).toBeEnabled();
 });
 
+it('keeps Money hidden by default and does not fetch its API from a direct link', () => {
+  window.history.replaceState(null, '', '/money');
+  const api = vi.spyOn(apiModule, 'api');
+  render(<App authenticatedSession={{ token: 'access-token', actorId: 'user-1' }} />);
+  expect(screen.getByRole('heading', { name: 'Money preview is off' })).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Money' })).not.toBeInTheDocument();
+  expect(api).not.toHaveBeenCalled();
+});
+
 it('opens the savings preview without requiring deployment access', async () => {
+  const flags = render(<DevFeatureFlags launchGateDefault={false} />);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Money preview' }));
+  flags.unmount();
   window.history.replaceState(null, '', '/money');
   const api = vi.spyOn(apiModule, 'api').mockResolvedValue({ status: 'not_configured' });
   const session = { token: 'access-token', actorId: 'user-1' };

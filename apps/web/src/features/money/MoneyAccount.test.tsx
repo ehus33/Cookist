@@ -4,12 +4,12 @@ import { MoneyAccount } from './MoneyAccount';
 import * as apiModule from '../../shared/api';
 
 const session = { actorId: 'owner-a', token: 'token-a', displayName: 'Owner', roles: [] };
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 it('explains that no account or funds exist until a bank partner is connected', async () => {
   const api = vi.spyOn(apiModule, 'api').mockResolvedValue({ status: 'not_configured' });
   render(<MoneyAccount session={session} />);
-  expect(await screen.findByRole('status')).toHaveTextContent('No account is open, no deposits are accepted, and no money is held or earning interest');
+  expect(await screen.findByText(/No account is open, no deposits are accepted, and no money is held or earning interest/)).toHaveAttribute('role', 'status');
   expect(screen.getByText('Partner not connected')).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Plan for deposits, interest, and subscriptions.' })).toBeInTheDocument();
   expect(api).toHaveBeenCalledWith('/api/money/account', session, expect.objectContaining({ signal: expect.any(AbortSignal) }));
