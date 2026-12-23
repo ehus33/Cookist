@@ -142,7 +142,7 @@ describe('Cognito authentication', () => {
 
   it('gates the app and redirects to sign in or sign up', async () => {
     render(<Authentication />);
-    expect(await screen.findByRole('heading', { name: 'From draft to deployed.' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Build a site. Deploy to AWS.' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Roolinx catgirl mascot' })).toHaveAttribute('src', '/roolinx-mascot.svg');
     fireEvent.click(await screen.findByRole('button', { name: 'Sign in or sign up' }));
     expect(mocks.signinRedirect).toHaveBeenCalledOnce();
@@ -179,15 +179,14 @@ describe('Cognito authentication', () => {
     expect(mocks.api).toHaveBeenCalledWith('/api/me', expect.objectContaining({ token: 'access-token' }));
   });
 
-  it('lets visitors explore deployment stages without starting authentication', async () => {
+  it('lets visitors explore the character journey without starting authentication', async () => {
+    const scrollTo = vi.fn();
+    vi.stubGlobal('scrollTo', scrollTo);
     render(<Authentication />);
-    const deploy = await screen.findByRole('button', { name: 'Deploy' });
-    expect(screen.getByRole('heading', { name: 'Start with the plan.' })).toBeVisible();
-    expect(screen.queryByText(/exploded view|scroll to separate/i)).not.toBeInTheDocument();
+    const deploy = await screen.findByRole('button', { name: 'Explore Deploy' });
+    expect(screen.getByRole('group', { name: 'Five ways to bring your ideas to life' })).toBeVisible();
     fireEvent.click(deploy);
-    expect(deploy).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'Configure' })).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByRole('heading', { name: 'Send it to the cloud.' })).toBeVisible();
+    expect(scrollTo).toHaveBeenCalledOnce();
     expect(mocks.signinRedirect).not.toHaveBeenCalled();
   });
 
@@ -204,10 +203,10 @@ describe('Cognito authentication', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('uses the existing age gate when a visitor starts from the end of the walkthrough', async () => {
+  it('uses the existing age gate when a visitor creates an account from the landing page', async () => {
     vi.stubEnv('VITE_COGNITO_SIGNUP_ENABLED', 'true');
     render(<Authentication />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Get started' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Create an account' }));
     expect(screen.getByLabelText('Birth date')).toBeVisible();
     expect(mocks.signinRedirect).not.toHaveBeenCalled();
   });

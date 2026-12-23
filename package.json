@@ -13,6 +13,7 @@
     "typecheck": "yarn workspace @cookist/web typecheck"
   },
   "devDependencies": {
-    "@changesets/cli": "^2.31.1"
+    "@changesets/cli": "^2.31.1",
+    "three": "0.187.0"
   }
 }

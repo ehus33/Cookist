@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { defaultDynamicCollection, dynamicError, type DynamicCollection, type DynamicConfig, type DynamicField } from './dynamicApps';
 
-export interface DynamicEditorProps {
+interface DynamicEditorProps {
   value: DynamicConfig | undefined;
   onChange: (value: DynamicConfig | undefined) => void;
   disabled: boolean;

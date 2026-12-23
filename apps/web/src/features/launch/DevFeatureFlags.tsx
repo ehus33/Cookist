@@ -3,7 +3,7 @@ import { useState } from 'react';
 const storageKey = 'roolinx.dev.launch-gate';
 const deploymentAccessKey = 'roolinx.dev.deployment-access';
 
-export function canPreviewDeploymentAccess() {
+function canPreviewDeploymentAccess() {
   return import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
 }
 

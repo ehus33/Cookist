@@ -3,7 +3,7 @@ import type { PageBlock } from './pageBlocks';
 
 export type StartupSectionId = 'hero' | 'features' | 'pricing' | 'testimonials' | 'faq';
 
-export interface StartupSection {
+interface StartupSection {
   id: StartupSectionId;
   label: string;
 }

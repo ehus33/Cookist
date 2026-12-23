@@ -1,30 +1,24 @@
 .launch-page {
   --launch-edge: clamp(18px, 3.4vw, 64px);
-  --launch-red: #b62032;
+  --launch-accent: var(--public-accent);
   position: relative; isolation: isolate; overflow: clip;
   min-height: 100svh; padding: 0 var(--launch-edge) var(--launch-edge);
-  color: #141315; background: #e9e7e5;
-}
-.launch-page::before {
-  content: ''; position: absolute; z-index: -1; pointer-events: none;
-  inset: -35vw -38vw auto 17%; height: max(86svh, 85vw);
-  background: repeating-radial-gradient(ellipse at 92% 10%, transparent 0 42px, #2c252213 60px 66px, transparent 90px 118px);
-  transform: rotate(-17deg); filter: blur(7px);
+  color: var(--public-ink); background: #fff;
 }
 .launch-brand {
   display: flex; align-items: baseline; gap: 12px; padding-block: 28px;
 }
 .launch-brand img { align-self: center; width: 32px; height: 32px; }
-.launch-brand strong { color: var(--launch-red); font-size: 1.4rem; letter-spacing: -.045em; }
+.launch-brand strong { color: var(--launch-accent); font-size: 1.4rem; letter-spacing: -.03em; }
 .launch-brand span, .launch-label, .launch-countdown dt {
   font-size: .72rem; font-weight: 650; letter-spacing: .12em; text-transform: uppercase;
 }
 .launch-brand span, .launch-countdown dt { color: #4a4141; }
 .launch-content { padding-block: clamp(36px, 7vw, 112px) clamp(36px, 6vw, 86px); }
-.launch-label { margin: 0 0 16px; color: var(--launch-red); }
+.launch-label { margin: 0 0 16px; color: var(--launch-accent); }
 .launch-content h1 {
   max-width: 13ch; margin: 0;
-  font-size: clamp(3.35rem, 11vw, 11rem); font-weight: 500; line-height: .87; letter-spacing: -.08em;
+  font-size: clamp(2.5rem, 7vw, 6rem); font-weight: 650; line-height: 1.05; letter-spacing: -.04em;
 }
 .launch-date { max-width: 35ch; margin-block: clamp(22px, 5vw, 54px) 0; font-size: clamp(1rem, 2vw, 1.45rem); line-height: 1.4; }
 .launch-countdown {
@@ -62,21 +56,8 @@
   color: #fff; background: #192536 url('/launch-fantasy-scene.png') center / cover no-repeat;
 }
 .launch-art-message {
-  display: block; width: 14.5ch;
-  font: 600 clamp(1.25rem, 3.5vw, 3.5rem) / 1.2 monospace;
-  text-shadow: 0 2px 16px #08111f, 0 1px 3px #08111f;
-}
-.launch-art-typing {
-  display: block; width: 14ch; overflow: hidden; white-space: nowrap;
-  border-right: .08em solid currentColor;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .launch-art-typing { animation: launch-typing 5s steps(14, end) infinite; }
-  @keyframes launch-typing {
-    0% { width: 0; }
-    55%, 80% { width: 14ch; }
-    100% { width: 0; }
-  }
+  display: block; padding: 16px 20px; background: #18212f;
+  font-size: clamp(1.25rem, 3vw, 3rem); font-weight: 600; line-height: 1.2;
 }
 @media (max-width: 600px) {
   .launch-art {

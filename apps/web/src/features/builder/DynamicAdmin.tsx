@@ -10,7 +10,7 @@ interface DataRecord {
   createdAt: string;
   updatedAt: string;
 }
-export interface DynamicAdminProps {
+interface DynamicAdminProps {
   deployment: { id: string; name: string };
   session: Session;
   onClose: () => void;

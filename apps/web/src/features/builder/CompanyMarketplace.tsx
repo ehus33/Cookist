@@ -9,9 +9,11 @@ export function CompanyMarketplace() {
     <div className="company-marketplace-intro">
       <h1>Company Agents marketplace</h1>
       <p>Free packages for your local Roolinx workspace. These files are not apps or model weights, and no AI runs on this page.</p>
+      <nav className="workspace-nav" aria-label="Company Agents tools">
+        <a href={companyAgentHostingPath}>Open worker hosting</a>
+      </nav>
     </div>
     <div className="company-marketplace-content">
-      <p><a className="app-action-link" href={companyAgentHostingPath}>Open worker hosting</a></p>
       <section aria-labelledby="company-package-catalog">
         <h2 id="company-package-catalog">Available packages</h2>
         {Object.entries(companyPackages).map(([id, info]) => isCompanyPackage(id) &&

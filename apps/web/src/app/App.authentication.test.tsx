@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as apiModule from '../shared/api';
 import { App } from './App';
@@ -13,6 +13,9 @@ afterEach(() => {
 it('provides sign-out for an authenticated account', () => {
   const onSignOut = vi.fn();
   render(<App authenticatedSession={{ token: 'access-token', actorId: 'user-1' }} onSignOut={onSignOut} />);
+  const navigation = screen.getByRole('navigation', { name: 'Workspace' });
+  expect(within(navigation).getByRole('link', { name: 'Deployments' })).toHaveAttribute('aria-current', 'page');
+  expect(within(navigation).getByRole('link', { name: 'Company Agents' })).toHaveAttribute('href', '/agents');
   fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
   expect(onSignOut).toHaveBeenCalledOnce();
 });
@@ -48,6 +51,7 @@ it('opens the savings preview without requiring deployment access', async () => 
   render(<App authenticatedSession={session} />);
 
   expect(await screen.findByText('Partner not connected')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Money' })).toHaveAttribute('aria-current', 'page');
   expect(screen.getByRole('button', { name: /Add money/ })).toBeDisabled();
   expect(api.mock.calls.map(([path]) => path)).toEqual(['/api/money/account']);
 });

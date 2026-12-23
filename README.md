@@ -21,10 +21,33 @@ The hosted gateway's `ALLOWED_ORIGINS` must include `https://trymachi.com`;
 otherwise browser deployment submissions are rejected even when listing works.
 Native apps remain placeholder shells.
 
-On the signed-out landing page, scroll down to separate the deployment stack
-and back up to reassemble it. Select **Configure**, **Deploy**, or **Manage**
-to highlight a layer and see what happens at that stage. With reduced motion
-enabled, the diagram stays separated without animation.
+On the signed-out landing page, scrolling rotates five original catgirl mascots
+around a carousel: **Imagine**, **Build**, **Deploy**, **Connect**, and **Grow**.
+The word controls jump to each character without starting sign-in. Continue
+scrolling to bring the integration logos into a readable grid. Motion follows
+the scroll position in both directions; there is no scroll interception or autoplay.
+The sections share a plain background rather than a full-width progress divider;
+the integration animation stays inside its own field, clear of the heading.
+Product copy is left-aligned beside the carousel on desktop, with one sample-editor
+action and one account action. Shared app chrome uses one sans-serif family,
+blue primary actions, and outlined secondary controls; customer-site themes remain
+independent. Integrations use locally served product logos in their original colors.
+With reduced motion enabled, all five characters and the integrations appear in
+static grids. On short phone screens, integrations also use normal document flow
+instead of a pinned animation so every description stays readable.
+The animated carousel uses real Three.js-rendered GLB character
+meshes with perspective, lighting, and side/back views. It renders on scroll and
+resize, not a continuous animation loop. The original transparent WebP artwork
+remains visible while loading, when WebGL 2 is unavailable, or with reduced motion.
+All assets are served locally. Regenerate the five stylized models with
+`node .\scripts\build-landing-characters.mjs`; the original geometry, materials,
+and character palettes are defined in that script. The GLBs can also be imported
+into Blender for further modeling. These are procedural interpretations of the
+concept art, not image-to-3D reconstructions or rigged animation assets.
+Their art direction is adult-proportioned, stylized game characters: restrained
+facial features, swept hair, tailored jackets, boots, gloves, and angular
+sunglasses on three of the five. The retained WebP loading/accessibility artwork
+is the earlier illustration set, not a render of the revised meshes.
 
 **Try a sample site** opens the editor without an account. Pick the restaurant
 or contractor starter, edit its content, and try **Phone preview**. Edits stay
@@ -1465,11 +1488,6 @@ If the iOS job is cancelled before checkout
 because no macOS runner was assigned, rerun that job rather than changing the
 Xcode project.
 
-The signed-out landing page uses an original, articulated SVG mascot that
-tumbles as visitors scroll through a pinned deployment scene. Browsers without
-scroll-driven CSS animations, and visitors who prefer reduced motion, get the
-same walkthrough without the scroll effects. No WebGL or external assets are needed.
-
 In Cognito mode, the gateway validates access through core before forwarding
 API requests. Direct access to core must remain private. Health and application
 assets remain accessible without signing in. The web app stores OAuth tokens in
@@ -1479,6 +1497,32 @@ verified access tokens may remain valid until expiry. Protect against XSS and us
 short access-token lifetimes.
 
 ## Validation
+
+Run `npx fallow@3.59.1` from the repository root for the JavaScript/TypeScript
+audit. The Fallow configuration declares the externally invoked Cognito trigger,
+Go-embedded browser runtime, model generator, and standalone Node test as entry
+points. They must not be deleted merely because JavaScript imports do not reach
+them. The generator's Three.js dependency is declared at the repository root;
+the browser's runtime dependency is declared in the web workspace.
+
+Health warnings remain enabled. Without a coverage report, Fallow's CRAP scores
+are static estimates, not measured test coverage. A successful JSON report
+command is not a clean audit: inspect its findings, or use `--fail-on-issues`
+to enforce them. Use `npx fallow@3.59.1 dead-code --fail-on-issues` for the
+dead-code/dependency gate alone. Health still identifies work in the deployment
+editor and other workflows; the audit does not replace the tests below.
+
+Workspace destinations are grouped in navigation, and per-site links are grouped
+with their deployment actions. Customer-site link styles remain independent of
+the application chrome.
+
+The landing integration field uses local SVG product and company logos in
+`apps/web/public/landing/integrations`, sourced from
+[SVG Logos](https://github.com/gilbarbara/logos/tree/875d71c5a8e4aa90a33f8b3ea15b8945de9cc183/logos).
+Logos retain their original colors and proportions. Product names remain
+available as image alternative text and tooltips; descriptions and reduced-motion
+behavior are preserved. These marks belong to their respective owners and
+identify the stack, not an endorsement or partnership.
 
 ```powershell
 yarn test

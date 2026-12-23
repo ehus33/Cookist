@@ -1,5 +1,11 @@
 # @cookist/web
 
+## 1.25.0
+
+### Minor Changes
+
+- Introduce the scroll-driven 3D character landing page with local integration logos and accessible reduced-motion artwork. Simplify application styling, group workspace and deployment navigation, and extract deployment actions and response validation. Declare external audit entry points and the model generator dependency without suppressing health warnings.
+
 ## 1.24.0
 
 ### Minor Changes

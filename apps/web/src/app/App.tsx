@@ -7,8 +7,6 @@ import { CompanyAgents } from '../features/builder/CompanyAgents';
 import { ClientReview } from '../features/builder/ClientReview';
 import { CompanyAgentHosting } from '../features/builder/CompanyAgentHosting';
 import { companyAgentHostingPath, companyMarketplacePath } from '../features/builder/companyPackages';
-import { LaunchWorkspace } from '../features/builder/LaunchWorkspace';
-import { PublishHistory } from '../features/builder/PublishHistory';
 import { WorkspaceFeedback } from '../features/feedback/WorkspaceFeedback';
 import { isPaymentLink, PublishChecklist } from '../features/builder/PublishChecklist';
 import { deploymentLaunchPath, launchDeploymentId } from '../shared/launchRoute';
@@ -18,9 +16,11 @@ import { demoHandoffKey, isSiteStyle, readPortableDesign, siteStarters, type Por
 import '../../../../services/gateway/assets/site_styles.css';
 import { SiteBilling, SiteBillingAccounts } from '../features/billing/SiteBilling';
 import { MoneyAccount } from '../features/money/MoneyAccount';
-import { SiteDomain } from '../features/domains/SiteDomain';
-import { DeploymentAlerts, deploymentAnchor, type AlertDeployment } from '../features/deployments/DeploymentAlerts';
+import { DeploymentAlerts, deploymentAnchor } from '../features/deployments/DeploymentAlerts';
 import { DeploymentCity } from '../features/deployments/DeploymentCity';
+import { DeploymentActions } from '../features/deployments/DeploymentActions';
+import { DeploymentLaunch } from '../features/deployments/DeploymentLaunch';
+import { isDeployment, isDeploymentAccess, type Deployment, type DeploymentAccess } from '../features/deployments/deployment';
 import { readDeploymentAccessOverride } from '../features/launch/DevFeatureFlags';
 import { DynamicEditor } from '../features/builder/DynamicEditor';
 import { DynamicAdmin } from '../features/builder/DynamicAdmin';
@@ -49,7 +49,6 @@ const siteStyles: { id: SiteStyle; name: string; description: string }[] = [
   { id: 'warm', name: 'Warm', description: 'Cream tones and elegant serif typography.' },
   { id: 'bold', name: 'Bold', description: 'Dark surfaces and vivid purple accents.' },
 ];
-type Deployment = AlertDeployment & { region: string; style?: SiteStyle; canEdit?: boolean; canData?: boolean; hasLeads?: boolean };
 type BuilderDesign = { name: string; region: string; template: 'builder'; style: SiteStyle; businessName: string; listTitle: string; items: string; blocks: PageBlock[]; products?: StoreProduct[]; draftProducts?: Omit<ProductDraft, 'id'>[]; draftDeploymentId?: string; billingSiteId?: string; dynamic?: DynamicConfig };
 type DraftPreview = { url: string; expiresAt: string };
 function isDraftPreview(value: unknown): value is DraftPreview {
@@ -74,46 +73,11 @@ function isBuilderDesign(value: unknown): value is BuilderDesign {
     && (design.draftProducts === undefined || (Array.isArray(design.draftProducts) && design.draftProducts.every(product =>
       product && typeof product === 'object' && ['name', 'description', 'price', 'paymentLink'].every(key => typeof product[key] === 'string'))));
 }
-type DeploymentAccess = { role: string; subscribed: boolean; paymentRequired: boolean; canList: boolean; canCreate: boolean; canDelete: boolean; canCheckout?: boolean; canManageBilling?: boolean; canConnectDomain?: boolean; canEmailFeedback?: boolean; canUseCompanyAgents?: boolean; canCheckAws?: boolean; billingModel?: 'site-features'; dynamicEnabled?: boolean; canUseDynamic?: boolean };
-
-function isDeploymentAccess(value: unknown): value is DeploymentAccess {
-  if (!value || typeof value !== 'object') return false;
-  const access = value as Record<string, unknown>;
-  return typeof access.role === 'string'
-    && ['platform_owner', 'customer_admin', 'deployer', 'viewer', 'none'].includes(access.role)
-    && typeof access.subscribed === 'boolean' && typeof access.canList === 'boolean'
-    && typeof access.canCreate === 'boolean' && typeof access.canDelete === 'boolean'
-    && typeof access.paymentRequired === 'boolean'
-    && (access.canCheckout === undefined || typeof access.canCheckout === 'boolean')
-    && (access.canManageBilling === undefined || typeof access.canManageBilling === 'boolean')
-    && (access.canConnectDomain === undefined || typeof access.canConnectDomain === 'boolean')
-    && (access.canEmailFeedback === undefined || typeof access.canEmailFeedback === 'boolean')
-    && (access.canUseCompanyAgents === undefined || typeof access.canUseCompanyAgents === 'boolean')
-    && (access.canCheckAws === undefined || typeof access.canCheckAws === 'boolean')
-    && (access.dynamicEnabled === undefined || typeof access.dynamicEnabled === 'boolean')
-    && (access.canUseDynamic === undefined || typeof access.canUseDynamic === 'boolean')
-    && (access.billingModel === undefined || access.billingModel === 'site-features');
-}
-
 type AwsReadiness = { status: 'connected' } | { status: 'sign_in_required' | 'unavailable'; message: string };
 function isAwsReadiness(value: unknown): value is AwsReadiness {
   return !!value && typeof value === 'object' && 'status' in value
     && (value.status === 'connected' || ((value.status === 'sign_in_required' || value.status === 'unavailable')
       && 'message' in value && typeof value.message === 'string' && value.message.trim() !== ''));
-}
-
-function isDeployment(value: unknown): value is Deployment {
-  if (!value || typeof value !== 'object') return false;
-  const d = value as Record<string, unknown>;
-  return typeof d.id === 'string' && typeof d.name === 'string' && typeof d.region === 'string'
-    && (d.status === 'running' || d.status === 'ready' || d.status === 'failed' || d.status === 'deleting' || d.status === 'cleanup_failed')
-    && (d.style === undefined || isSiteStyle(d.style))
-    && (d.canEdit === undefined || typeof d.canEdit === 'boolean')
-    && (d.canData === undefined || typeof d.canData === 'boolean')
-    && (d.hasLeads === undefined || typeof d.hasLeads === 'boolean')
-    && (d.publishVersion === undefined || (typeof d.publishVersion === 'number' && Number.isSafeInteger(d.publishVersion) && d.publishVersion > 0))
-    && (d.lastUpdateError === undefined || typeof d.lastUpdateError === 'string')
-    && (d.url === undefined || (typeof d.url === 'string' && /^https:\/\/[a-z0-9-]+\.cloudfront\.net$/.test(d.url)));
 }
 
 const awsRegions = [
@@ -611,32 +575,9 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   </>;
 
   function deploymentActions(deployment: Deployment) {
-    return <>
-      {deployment.style && <small className="site-style-label">Style: {deployment.style}</small>}
-      {deployment.lastUpdateError && <small role="alert">{deployment.lastUpdateError}</small>}
-      {deployment.canEdit && currentAccess?.canCreate && <button type="button" disabled={draftBusy || submitting} onClick={() => void editSite(deployment)}>Edit {deployment.name}</button>}
-      {deployment.canData && currentAccess?.canDelete && <button type="button" onClick={() => setDataTarget(deployment)}>Data for {deployment.name}</button>}
-      {currentAccess?.billingModel === 'site-features' && currentAccess.role === 'customer_admin' && authenticatedSession &&
-        <SiteBilling key={`${authenticatedSession.actorId}-${deployment.id}`} session={authenticatedSession} siteId={deployment.id} portalOnly />}
-      {currentAccess?.canDelete && <a className="deployment-action-link" href={deploymentLaunchPath(deployment.id)} aria-label={`Launch analytics for ${deployment.name}`}>Launch analytics</a>}
-      {currentAccess?.canDelete && deployment.publishVersion !== undefined &&
-        <a className="deployment-action-link" href={`${deploymentLaunchPath(deployment.id)}#publish-history`} aria-label={`Publish history for ${deployment.name}`}>Publish history</a>}
-      {currentAccess?.canDelete && deployment.status === 'ready' && deployment.url &&
-        <a className="deployment-action-link" href={`${deploymentLaunchPath(deployment.id)}#first-publish`} aria-label={`First publish guide for ${deployment.name}`}>First publish guide</a>}
-      {deployment.url && currentAccess && !currentAccess.paymentRequired &&
-        <a className="deployment-action-link deployment-action-link-external" href={deployment.url} target="_blank" rel="noreferrer">Open site</a>}
-      {deployment.status === 'ready' && deployment.url && currentAccess?.canConnectDomain && authenticatedSession &&
-        <SiteDomain key={`${authenticatedSession.actorId}:${deployment.id}`} session={authenticatedSession} siteId={deployment.id} />}
-      {deployment.status === 'failed' && <small>Deployment failed. An operator must inspect the private Terraform log and state.</small>}
-      {deployment.status === 'running' && <small>If the server was interrupted, an operator must check the worker and state before trying again.</small>}
-      {deployment.status === 'deleting' && <small>Deleting AWS resources. State is retained until cleanup succeeds.</small>}
-      {deployment.status === 'cleanup_failed' && <small>Cleanup failed. State is retained; inspect the private Terraform log, fix the cause, then retry cleanup.</small>}
-      {currentAccess?.canDelete && (deployment.status === 'ready' || deployment.status === 'failed' || deployment.status === 'cleanup_failed') &&
-        <button type="button" disabled={!!deleting} onClick={() => { setDeleteTarget(deployment); setMessage(null); }}
-          aria-label={`${deployment.status === 'cleanup_failed' ? 'Retry cleanup for' : 'Delete'} ${deployment.name}`}>
-          {deployment.status === 'cleanup_failed' ? 'Retry cleanup' : 'Delete resources'}
-        </button>}
-    </>;
+    return <DeploymentActions deployment={deployment} access={currentAccess} session={authenticatedSession}
+      busy={draftBusy || submitting} deleting={!!deleting} onEdit={site => void editSite(site)} onData={setDataTarget}
+      onDelete={site => { setDeleteTarget(site); setMessage(null); }} />;
   }
 
   function deleteConfirmation(target: Deployment, inCity = false) {
@@ -672,10 +613,11 @@ export function App({ authenticatedSession, onSignOut, authError }: {
       </div>
       {authenticatedSession && <button type="button" onClick={onSignOut}>Sign out</button>}
     </header>
-    <p>
-      <a className="app-action-link" href={companyMarketplacePath}>Company Agents marketplace <span aria-hidden="true">&rarr;</span></a>
-      {authenticatedSession && <> <a className="app-action-link" href="/money">Savings and subscription payments</a></>}
-    </p>
+    <nav className="workspace-nav" aria-label="Workspace">
+      <a href="/" aria-current={location.pathname === '/' ? 'page' : undefined}>Deployments</a>
+      <a href={companyMarketplacePath} aria-current={companyHostingPage ? 'location' : undefined}>Company Agents</a>
+      {authenticatedSession && <a href="/money" aria-current={moneyAccountPage ? 'page' : undefined}>Money</a>}
+    </nav>
     {authError && <p className="error" role="alert">{authError}</p>}
     {companyHostingPage ? <section className="company-agent-workspace" aria-labelledby="worker-hosting-title">
       <h2 id="worker-hosting-title">Agent worker hosting</h2>
@@ -692,32 +634,12 @@ export function App({ authenticatedSession, onSignOut, authError }: {
         <h2>Savings and subscription payments</h2>
         <p>Sign in to check account availability.</p>
       </section>
-      : launchId ? <section className="launch-report-page">
-      <a className="launch-back" href="/"><span aria-hidden="true">&larr;</span> Back to deployments</a>
-      <h2>{launchSite ? `Launch analytics for ${launchSite.name}` : 'Launch analytics'}</h2>
-      {!authenticatedSession ? <p>Sign in with an authorized account to view launch analytics.</p>
-        : loadError ? <p role="alert">{loadError}</p>
-        : !currentAccess ? <p role="status">Checking deployment access...</p>
-        : !launchSite ? <p role="alert">This deployment is unavailable or your account does not have access to its launch analytics.</p>
-        : <>
-          <LaunchWorkspace key={`${authenticatedSession.actorId}:${launchSite.id}`} deploymentId={launchSite.id}
-            session={authenticatedSession} siteUrl={launchSite.status === 'ready' ? launchSite.url : undefined} hasLeads={launchSite.hasLeads} />
-          {launchSite.status === 'ready' && launchSite.url && currentAccess.canConnectDomain &&
-            <section id="first-publish-domain" className="launch-empty" aria-label="Connect a domain">
-              <h3>Connect a domain (optional)</h3>
-              <p>Your CloudFront URL works independently. Use the domain setup to verify DNS ownership, routing, and HTTPS.</p>
-              <SiteDomain key={`launch-domain:${authenticatedSession.actorId}:${launchSite.id}`} session={authenticatedSession} siteId={launchSite.id} />
-            </section>}
-          {launchSite.publishVersion !== undefined && <PublishHistory key={`history:${authenticatedSession.actorId}:${launchSite.id}`}
-            deploymentId={launchSite.id} session={authenticatedSession} publishedVersion={launchSite.publishVersion}
-            status={launchSite.status} updateError={launchSite.lastUpdateError} canRestore={currentAccess.canCreate}
-            onStarted={() => {
-              requestVersion.current++;
-              setDeployments(previous => previous.map(site => site.id === launchSite.id
-                ? { ...site, status: 'running', lastUpdateError: undefined, canEdit: false } : site));
-            }} />}
-        </>}
-    </section> : <section className="deployments">
+      : launchId ? <DeploymentLaunch deployment={launchSite} access={currentAccess} session={authenticatedSession} error={loadError}
+        onPublishStarted={id => {
+          requestVersion.current++;
+          setDeployments(previous => previous.map(site => site.id === id
+            ? { ...site, status: 'running', lastUpdateError: undefined, canEdit: false } : site));
+        }} /> : <section className="deployments">
       <div className="section-heading">
         <div><h2>Deployments</h2><p>Create and manage deployments in your AWS account.</p></div>
         <button ref={newDeploymentButton} type="button" className="primary" disabled={!!authenticatedSession && !currentAccess?.canCreate}
