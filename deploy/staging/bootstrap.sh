@@ -6,6 +6,9 @@ if [[ ! "$revision" =~ ^[0-9a-f]{40}$ ]]; then
   echo "Expected a full lowercase commit SHA." >&2
   exit 1
 fi
+: "${COOKIST_STAGING_AUTH_DOMAIN:?Configure the existing staging Cognito managed-login domain}"
+: "${COOKIST_STAGING_AUTH_CLIENT_ID:?Configure the existing staging Cognito app client ID}"
+: "${COOKIST_STAGING_AUTH_COOKIE_NAME:?Configure the existing ALB session cookie name}"
 
 dnf install -y docker git
 systemctl enable --now docker

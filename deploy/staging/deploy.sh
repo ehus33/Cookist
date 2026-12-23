@@ -9,6 +9,12 @@ fi
 branch="${2:-master}"
 branch_ref="refs/heads/$branch"
 git check-ref-format "$branch_ref" || { echo "Invalid staging branch." >&2; exit 1; }
+export COOKIST_STAGING_AUTH_DOMAIN="${3:-${COOKIST_STAGING_AUTH_DOMAIN:-}}"
+export COOKIST_STAGING_AUTH_CLIENT_ID="${4:-${COOKIST_STAGING_AUTH_CLIENT_ID:-}}"
+export COOKIST_STAGING_AUTH_COOKIE_NAME="${5:-${COOKIST_STAGING_AUTH_COOKIE_NAME:-}}"
+: "${COOKIST_STAGING_AUTH_DOMAIN:?Configure the existing staging Cognito managed-login domain}"
+: "${COOKIST_STAGING_AUTH_CLIENT_ID:?Configure the existing staging Cognito app client ID}"
+: "${COOKIST_STAGING_AUTH_COOKIE_NAME:?Configure the existing ALB session cookie name}"
 
 exec 9>/run/lock/cookist-staging-deploy.lock
 flock -n 9 || { echo "Another staging deployment is running." >&2; exit 1; }

@@ -11,6 +11,9 @@ touch "$root/source-$old/compose.yaml" "$root/source-$new/compose.yaml"
 export PATH="/tmp/stubs:$PATH"
 export TEST_LOG=/tmp/deploy-test.log
 export TEST_STATE=/tmp/deploy-test-state
+export COOKIST_STAGING_AUTH_DOMAIN=https://staging-team.auth.us-west-2.amazoncognito.com
+export COOKIST_STAGING_AUTH_CLIENT_ID=stagingClient123
+export COOKIST_STAGING_AUTH_COOKIE_NAME=AWSELBAuthSessionCookie
 
 cat > /tmp/stubs/git <<'EOF'
 #!/usr/bin/env bash
@@ -31,6 +34,7 @@ cat > /tmp/stubs/docker <<'EOF'
 #!/usr/bin/env bash
 echo "$PWD docker $*" >> "$TEST_LOG"
 echo "allowed origins: ${ALLOWED_ORIGINS:-unset}" >> "$TEST_LOG"
+echo "staging auth: ${COOKIST_STAGING_AUTH_DOMAIN:-unset} ${COOKIST_STAGING_AUTH_CLIENT_ID:-unset} ${COOKIST_STAGING_AUTH_COOKIE_NAME:-unset}" >> "$TEST_LOG"
 if [[ "$1" == inspect ]]; then
   echo "sha256:$4"
 elif [[ "$1" == compose ]]; then
@@ -75,6 +79,7 @@ reset_case
 bash /tests/deploy.sh "$new"
 [[ "$(readlink -f "$root/current")" == "$root/source-$new" ]]
 grep -q 'allowed origins: http://localhost:18080,http://127.0.0.1:18080,https://staging.trymachi.com' "$TEST_LOG"
+grep -q 'staging auth: https://staging-team.auth.us-west-2.amazoncognito.com stagingClient123 AWSELBAuthSessionCookie' "$TEST_LOG"
 [[ "$(readlink -f "$root/rollback")" == "$root/source-$old" ]]
 grep -q 'image tag sha256:cookist-staging-gateway-1 cookist-staging-rollback-gateway:latest' "$TEST_LOG"
 
@@ -113,4 +118,22 @@ export TEST_HEALTH_FAIL=1
 if bash /tests/deploy.sh "$new"; then echo "Unhealthy rollout was accepted." >&2; exit 1; fi
 [[ "$(cat "$TEST_STATE")" == old ]]
 [[ "$(readlink -f "$root/current")" == "$root/source-$old" ]]
+
+reset_case
+bash /tests/deploy.sh "$new" master https://other-team.auth.us-west-2.amazoncognito.com otherClient team-cookie
+grep -q 'staging auth: https://other-team.auth.us-west-2.amazoncognito.com otherClient team-cookie' "$TEST_LOG"
+
+reset_case
+if COOKIST_STAGING_AUTH_COOKIE_NAME= bash /tests/deploy.sh "$new"; then
+  echo "Missing ALB cookie configuration was accepted." >&2
+  exit 1
+fi
+! grep -q 'docker' "$TEST_LOG"
+
+reset_case
+if COOKIST_STAGING_AUTH_DOMAIN= COOKIST_STAGING_AUTH_CLIENT_ID= bash /tests/deploy.sh "$new"; then
+  echo "Missing staging authentication configuration was accepted." >&2
+  exit 1
+fi
+! grep -q 'docker' "$TEST_LOG"
 echo "Staging deployment tests passed."

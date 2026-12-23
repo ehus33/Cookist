@@ -40,15 +40,23 @@ jobs:
           BRANCH: ${{ github.event.workflow_run.head_branch }}
           STAGING_BRANCH: ${{ vars.STAGING_BRANCH || 'master' }}
           INSTANCE_ID: ${{ vars.STAGING_INSTANCE_ID }}
+          STAGING_AUTH_DOMAIN: ${{ vars.STAGING_AUTH_DOMAIN }}
+          STAGING_AUTH_CLIENT_ID: ${{ vars.STAGING_AUTH_CLIENT_ID }}
+          STAGING_AUTH_COOKIE_NAME: ${{ vars.STAGING_AUTH_COOKIE_NAME }}
         run: |
           set -euo pipefail
           [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
           [[ "$INSTANCE_ID" =~ ^i-[0-9a-f]+$ ]]
           [[ "$BRANCH" == "$STAGING_BRANCH" ]]
+          [[ -n "$STAGING_AUTH_DOMAIN" && -n "$STAGING_AUTH_CLIENT_ID" && -n "$STAGING_AUTH_COOKIE_NAME" ]] || {
+            echo "::error::Configure STAGING_AUTH_DOMAIN, STAGING_AUTH_CLIENT_ID and STAGING_AUTH_COOKIE_NAME from the existing ALB Cognito action."
+            exit 1
+          }
           git check-ref-format "refs/heads/$BRANCH"
           script="$(base64 -w0 deploy/staging/deploy.sh)"
           jq -n --arg script "$script" --arg revision "$REVISION" --arg branch "$BRANCH" \
-            '{commands: ["set -eu; script=$(mktemp); trap \("rm -f -- \"$script\"" | @sh) EXIT; printf %s \($script) | base64 -d > \"$script\"; bash \"$script\" \($revision | @sh) \($branch | @sh)"], executionTimeout: ["3300"]}' \
+            --arg domain "$STAGING_AUTH_DOMAIN" --arg client "$STAGING_AUTH_CLIENT_ID" --arg cookie "$STAGING_AUTH_COOKIE_NAME" \
+            '{commands: ["set -eu; script=$(mktemp); trap \("rm -f -- \"$script\"" | @sh) EXIT; printf %s \($script) | base64 -d > \"$script\"; bash \"$script\" \($revision | @sh) \($branch | @sh) \($domain | @sh) \($client | @sh) \($cookie | @sh)"], executionTimeout: ["3300"]}' \
             > "$RUNNER_TEMP/staging-command.json"
           command_id="$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
             --document-name AWS-RunShellScript --comment "Deploy staging $REVISION" \

@@ -29,6 +29,14 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .workspace-nav a[aria-current] { border-bottom-color: var(--public-accent); color: var(--public-ink); }
 .workspace-nav a:hover { color: var(--public-accent); border-bottom-color: var(--public-accent); }
 .workspace-nav a:focus-visible { outline: 2px solid var(--public-accent); outline-offset: 3px; }
+.staging-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; padding: 8px clamp(16px, 4vw, 72px); border-bottom: 1px solid var(--public-rule); background: #fff; font-size: .875rem; }
+.staging-tools strong { color: var(--public-muted); }
+.staging-tools a { display: inline-flex; align-items: center; min-height: 44px; color: var(--public-accent); text-underline-offset: .2em; }
+.staging-tools a[aria-current] { color: var(--public-ink); font-weight: 600; }
+.staging-tools a:focus-visible { outline: 2px solid var(--public-accent); outline-offset: 3px; }
+.staging-tools form { margin-left: auto; }
+.staging-tools button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--public-rule); border-radius: 6px; background: #fff; color: var(--public-ink); }
+.staging-tools button:hover { border-color: var(--public-accent); color: var(--public-accent); }
 .workspace-brand { display: flex; align-items: center; gap: 12px; }
 .workspace h1 { margin: 0; }
 .workspace header p { margin: 4px 0 0; color: var(--public-muted); }

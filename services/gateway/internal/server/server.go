@@ -473,6 +473,11 @@ func Run() {
 		log.Fatal(err)
 	}
 	handler = withLaunchWaitlist(handler, launchWaitlist)
+	staging, err := openStagingAuth(os.Getenv("COOKIST_STAGING_AUTH_DOMAIN"), os.Getenv("COOKIST_STAGING_AUTH_CLIENT_ID"), os.Getenv("COOKIST_STAGING_AUTH_COOKIE_NAME"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	handler = withStagingAuth(handler, staging)
 	server := &http.Server{
 		Addr: net.JoinHostPort(host, env("PORT", "8080")), Handler: handler,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,

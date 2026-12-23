@@ -24,8 +24,8 @@ const integrations = [
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 
-export function Landing({ error, onSignIn, onSignUp }: {
-  error: string; onSignIn: () => void; onSignUp?: () => void;
+export function Landing({ error, onSignIn, onSignUp, workspacePreview = false }: {
+  error: string; onSignIn: () => void; onSignUp?: () => void; workspacePreview?: boolean;
 }) {
   const journey = useRef<HTMLElement>(null);
   const orbit = useRef<HTMLDivElement>(null);
@@ -105,7 +105,7 @@ export function Landing({ error, onSignIn, onSignUp }: {
       </a>
       <nav aria-label="Explore Roolinx">
         <a className="landing-agents-link" href={companyMarketplacePath}>Company Agents</a>
-        <button className="landing-nav-signin" type="button" onClick={onSignIn}>Sign in</button>
+        <button className="landing-nav-signin" type="button" onClick={onSignIn}>{workspacePreview ? 'Open workspace' : 'Sign in'}</button>
       </nav>
     </header>
 
@@ -119,7 +119,7 @@ export function Landing({ error, onSignIn, onSignUp }: {
           <div className="landing-actions">
             <a className="landing-primary" href={demoPath}>Try a sample site</a>
             <button className="landing-secondary" type="button" onClick={onSignUp ?? onSignIn}>
-              {onSignUp ? 'Create an account' : 'Sign in or sign up'}
+              {workspacePreview ? 'Open workspace' : onSignUp ? 'Create an account' : 'Sign in or sign up'}
             </button>
           </div>
         </div>

@@ -197,6 +197,44 @@ systemd socket on port 8081, which forwards to the loopback-bound gateway.
 Keep that port restricted to the load balancer security group. The SSM tunnel
 below remains available for operators.
 
+#### Welcome preview and staging sign-out
+
+Open [the welcome preview](https://staging.trymachi.com/welcome) to see the
+landing page while the workspace uses demo authentication. It remains behind
+the existing ALB/Cognito MFA gate; no public listener exception is needed.
+**Open workspace** returns to `/`, where the launch-countdown setting still
+applies. Local development also supports `/welcome`; production does not gain
+this preview route.
+
+The staging navigation links to **Welcome**, **Workspace**, and **Staging
+settings**. **Sign out of staging** posts to `/staging/logout`, expires the
+configured ALB session cookie and its four possible shards, then redirects to
+Cognito logout. This is separate from application-account sign-out and affects
+this browser, not every session or previously issued token. Returning to the
+protected staging root should prompt for team sign-in again.
+
+Before deploying, copy these public settings from the **existing** ALB
+`authenticate-cognito` action into GitHub's **staging environment** variables:
+
+| Variable | Required value |
+| --- | --- |
+| `STAGING_AUTH_DOMAIN` | Full managed-login origin, e.g. `https://<domain>.auth.us-west-2.amazoncognito.com`, without a trailing slash. |
+| `STAGING_AUTH_CLIENT_ID` | The ALB's Cognito app client ID, not a separate application client. |
+| `STAGING_AUTH_COOKIE_NAME` | The ALB's exact `SessionCookieName`; use `AWSELBAuthSessionCookie` only if that is its configured/default name. |
+
+Register `https://staging.trymachi.com/` as an allowed sign-out URL for that
+Cognito client. Preserve its existing callback URLs and MFA requirements.
+The deployment fails before rollout when any setting is missing. For manual
+bootstrap, export the same three values with the `COOKIST_` prefix; manual
+deploys accept those environment variables or domain, client ID and cookie
+name as arguments after the revision and branch. These values are not secrets;
+never supply the app client secret. Ordinary local/production Compose runs
+leave them empty, which disables the logout endpoint.
+
+Verify with an authorized staging browser: sign in with MFA, visit `/welcome`,
+open the workspace, sign out, then request the workspace again and confirm that
+team sign-in is required. Do not remove the MFA gate to perform this check.
+
 #### Deploy a branch to staging
 
 The shared staging host follows one trusted branch at a time. Set the
