@@ -16,7 +16,7 @@ COPY apps/web/package.json apps/web/package.json
 RUN yarn install --frozen-lockfile --non-interactive
 COPY apps/web apps/web
 COPY services/gateway/assets/site_styles.css services/gateway/assets/site_styles.css
-RUN yarn build
+RUN NODE_OPTIONS=--max-old-space-size=1536 yarn build
 FROM alpine:3.21
 WORKDIR /app
 COPY --from=build /gateway /usr/local/bin/gateway
