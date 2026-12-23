@@ -37,7 +37,7 @@ export function SampleSite() {
     location.assign('/');
   }
 
-  return <main className="workspace has-page-builder">
+  return <main className="workspace has-page-builder sample-site">
     <header>
       <div>
         <p><a className="app-action-link" href="/"><span aria-hidden="true">&larr;</span> Roolinx home</a></p>
