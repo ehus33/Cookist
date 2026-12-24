@@ -66,6 +66,7 @@ type deployment struct {
 	CreatedAt       string `json:"createdAt"`
 	TenantID        string `json:"tenantId,omitempty"`
 	CreatedBy       string `json:"createdBy,omitempty"`
+	CRMTrack        bool   `json:"crmTrack,omitempty"`
 	CanDelete       bool   `json:"canDelete"`
 	CanEdit         bool   `json:"canEdit,omitempty"`
 	PublishVersion  int64  `json:"publishVersion,omitempty"`
@@ -229,7 +230,7 @@ func (w *deploymentWorker) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		w.companyAgentRoute(rw, r, access)
 		return
 	}
-	if w.dynamicAdminRoute(rw, r, access) || w.customDomainRoute(rw, r, access) || w.builderDesignRoute(rw, r, access) ||
+	if w.crmRoute(rw, r, access) || w.dynamicAdminRoute(rw, r, access) || w.customDomainRoute(rw, r, access) || w.builderDesignRoute(rw, r, access) ||
 		w.siteWorkerRoute(rw, r, access) || w.publishCheckRoute(rw, r, access) || w.publishHistoryRoute(rw, r, access) || w.submissionsRoute(rw, r, access) {
 		return
 	}
@@ -367,6 +368,11 @@ func (w *deploymentWorker) create(rw http.ResponseWriter, r *http.Request, acces
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	crmSettings, err := readCRMSettings(filepath.Join(w.root, ".crm-platform.json"))
+	if err != nil {
+		crmStorageError(rw, err)
+		return
+	}
 	if err := w.acquireOperation(); err != nil {
 		w.operationError(rw, err)
 		return
@@ -403,13 +409,18 @@ func (w *deploymentWorker) create(rw http.ResponseWriter, r *http.Request, acces
 		return
 	}
 	count, tenantCount := 0, 0
+	alreadyHasSite := false
 	for _, entry := range entries {
 		name := entry.Name()
 		pendingID := strings.TrimSuffix(strings.TrimPrefix(name, "."), ".pending")
 		if idPattern.MatchString(name) || (name == "."+pendingID+".pending" && idPattern.MatchString(pendingID)) {
 			count++
-			if access.Role != "platform_owner" {
-				d, readErr := readDeployment(filepath.Join(w.root, name), name)
+			if access.Role != "platform_owner" || crmSettings.Enabled {
+				siteID := name
+				if name != pendingID {
+					siteID = pendingID
+				}
+				d, readErr := readDeployment(filepath.Join(w.root, name), siteID)
 				if readErr == nil {
 					d, readErr = w.ownedDeployment(d)
 				}
@@ -421,6 +432,9 @@ func (w *deploymentWorker) create(rw http.ResponseWriter, r *http.Request, acces
 				}
 				if d.TenantID == access.TenantID {
 					tenantCount++
+					if d.CreatedBy == access.ActorID && (d.Status == "ready" || d.Status == "running") {
+						alreadyHasSite = true
+					}
 				}
 			}
 		}
@@ -444,7 +458,7 @@ func (w *deploymentWorker) create(rw http.ResponseWriter, r *http.Request, acces
 	}
 	d := deployment{ID: hex.EncodeToString(id[:]), Name: strings.TrimSpace(request.Name),
 		Region: request.Region, Style: request.Style, Status: "running", CreatedAt: time.Now().UTC().Format(time.RFC3339),
-		TenantID: access.TenantID, CreatedBy: access.ActorID}
+		TenantID: access.TenantID, CreatedBy: access.ActorID, CRMTrack: crmSettings.Enabled && !alreadyHasSite}
 	if w.featureProduct != "" && access.Role != "platform_owner" && !w.localAccess {
 		d.ID = request.BillingSiteID
 	}
@@ -587,6 +601,21 @@ func (w *deploymentWorker) run(dir string, d deployment) {
 		return
 	}
 	if d.Status == "ready" {
+		if err := w.crmQueuePlatform(d); err != nil {
+			log.Printf("platform CRM queue failed for deployment %s: %v", d.ID, err)
+		} else if d.CRMTrack && w.dynamic != nil && w.dynamic.store != nil {
+			settings, settingsErr := readCRMSettings(filepath.Join(w.root, ".crm-platform.json"))
+			if settingsErr != nil {
+				log.Printf("platform CRM settings unavailable for deployment %s: %v", d.ID, settingsErr)
+			} else if settings.Enabled {
+				ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+				err := w.crmFlush(withDatabaseTenant(ctx, "owner"), crmPlatform, filepath.Join(w.root, ".crm-platform-pending"))
+				cancel()
+				if err != nil {
+					log.Printf("platform CRM tracking deferred for deployment %s: %v", d.ID, err)
+				}
+			}
+		}
 		w.removeLock()
 	}
 }
@@ -654,6 +683,12 @@ func (w *deploymentWorker) delete(rw http.ResponseWriter, ctx context.Context, i
 	if d.Status != "ready" && d.Status != "failed" && d.Status != "cleanup_failed" {
 		jsonError(rw, 409, "worker_busy", "Only completed deployments can be deleted. Interrupted jobs require operator recovery.")
 		return
+	}
+	if d.Status == "ready" {
+		if err := w.crmQueuePlatform(d); err != nil {
+			crmStorageError(rw, err)
+			return
+		}
 	}
 	design, err := readBuilderDesign(dir)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {

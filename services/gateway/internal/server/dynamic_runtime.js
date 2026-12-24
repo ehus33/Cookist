@@ -176,10 +176,13 @@
         member = identity.id;
         sessionStorage.setItem(storageKey, JSON.stringify(session));
         await refresh();
+        if (typeof result.crmWarning === 'string') status(widget, result.crmWarning, true);
       } else if (mode === 'signup' || mode === 'forgot') {
         if (!object(result) || result.confirmationRequired !== true) throw new Error('The server did not confirm that a verification code is required.');
         renderAccount(widget, mode === 'signup' ? 'confirm' : 'reset', email.value);
-        status(widget, 'Check your email for a confirmation code.');
+        status(widget, typeof result.crmWarning === 'string'
+          ? 'Check your email for a confirmation code. ' + result.crmWarning
+          : 'Check your email for a confirmation code.', typeof result.crmWarning === 'string');
       } else {
         if (!object(result) || (mode === 'confirm' ? result.confirmed !== true : result.reset !== true)) throw new Error('The server did not confirm this action.');
         renderAccount(widget, 'login', email.value);

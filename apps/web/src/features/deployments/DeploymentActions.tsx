@@ -1,5 +1,5 @@
 import type { Session } from '../../shared/types';
-import { deploymentLaunchPath } from '../../shared/launchRoute';
+import { deploymentCRMPath, deploymentLaunchPath } from '../../shared/launchRoute';
 import { SiteBilling } from '../billing/SiteBilling';
 import { SiteDomain } from '../domains/SiteDomain';
 import type { Deployment, DeploymentAccess } from './deployment';
@@ -17,6 +17,7 @@ function DeploymentLinks({ deployment, access }: { deployment: Deployment; acces
   const launchPath = deploymentLaunchPath(deployment.id);
   return <div className="deployment-links">
     {access.canDelete && <a className="deployment-action-link" href={launchPath} aria-label={`Launch analytics for ${deployment.name}`}>Launch analytics</a>}
+    {access.canDelete && <a className="deployment-action-link" href={deploymentCRMPath(deployment.id)} aria-label={`Customer CRM for ${deployment.name}`}>Customer CRM</a>}
     {access.canDelete && deployment.publishVersion !== undefined &&
       <a className="deployment-action-link" href={`${launchPath}#publish-history`} aria-label={`Publish history for ${deployment.name}`}>Publish history</a>}
     {access.canDelete && deployment.status === 'ready' && deployment.url &&

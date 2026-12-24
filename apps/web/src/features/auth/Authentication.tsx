@@ -4,7 +4,7 @@ import type { User } from 'oidc-client-ts';
 import { App } from '../../app/App';
 import { api, errorMessage } from '../../shared/api';
 import { isSession } from '../../shared/domain';
-import { deploymentLaunchPath, launchDeploymentId } from '../../shared/launchRoute';
+import { deploymentCRMId, deploymentCRMPath, deploymentLaunchPath, launchDeploymentId } from '../../shared/launchRoute';
 import type { Session } from '../../shared/types';
 import { LegalFooter } from '../legal/LegalFooter';
 import { companyAgentHostingPath, companyAgentWorkspacePath } from '../builder/companyPackages';
@@ -38,7 +38,9 @@ function readConfig() {
 
 export function authReturnPath(state: unknown): string {
   const id = launchDeploymentId(state);
-  return id ? deploymentLaunchPath(id) : state === '/money' || state === companyAgentWorkspacePath || state === companyAgentHostingPath ? state : '/';
+  const crmId = deploymentCRMId(state);
+  return id ? deploymentLaunchPath(id) : crmId ? deploymentCRMPath(crmId)
+    : state === '/crm' || state === '/money' || state === companyAgentWorkspacePath || state === companyAgentHostingPath ? state : '/';
 }
 
 function isSignupEnabled() {

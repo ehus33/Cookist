@@ -187,7 +187,7 @@ func newGatewayWithLocalFeatures(coreURL, webDist string, origins []string, depl
 				}
 				return
 			}
-			if r.URL.Path == workspaceFeedbackPath || r.URL.Path == "/api/builder-draft" || r.URL.Path == draftPreviewRoute || r.URL.Path == companyAgentsPath || r.URL.Path == "/api/deployment-access" || r.URL.Path == "/api/deployments" || strings.HasPrefix(r.URL.Path, "/api/deployments/") {
+			if r.URL.Path == workspaceFeedbackPath || r.URL.Path == "/api/builder-draft" || r.URL.Path == draftPreviewRoute || r.URL.Path == companyAgentsPath || r.URL.Path == "/api/deployment-access" || r.URL.Path == "/api/deployments" || strings.HasPrefix(r.URL.Path, "/api/deployments/") || r.URL.Path == "/api/crm" || strings.HasPrefix(r.URL.Path, "/api/crm/") {
 				if deployments == nil {
 					jsonError(w, 503, "deployments_disabled", "Deployments are not configured on this server.")
 				} else {

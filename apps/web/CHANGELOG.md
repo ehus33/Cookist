@@ -1,5 +1,9 @@
 # @cookist/web
 
+## Unreleased
+
+- Add optional platform and per-site customer CRM tracking with onboarding statuses, private notes, manual entry and paginated customer lists.
+
 ## 1.26.0
 
 ### Minor Changes

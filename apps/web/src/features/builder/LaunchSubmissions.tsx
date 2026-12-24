@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from '../../shared/api';
 import type { Session } from '../../shared/types';
+import { isCustomer } from '../crm/CRM';
 import { campaignLabel, downloadWaitlist, type CampaignLeadFilter } from './LaunchAnalytics';
 
 const followUpLabels = { new: 'New', contacted: 'Contacted', closed: 'Closed' };
@@ -79,6 +80,41 @@ function LeadFollowUp({ lead, disabled, save }: { lead: Lead; disabled: boolean;
   </details>;
 }
 
+function LeadCRMImport({ lead, deploymentId, session, disabled }: {
+  lead: Lead; deploymentId: string; session: Session; disabled: boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ text: string; error: boolean }>();
+  const pending = useRef(false);
+
+  async function addToCRM() {
+    if (pending.current || disabled || (feedback && !feedback.error)) return;
+    pending.current = true;
+    setBusy(true);
+    setFeedback(undefined);
+    try {
+      const result = await api<unknown>(`/api/deployments/${encodeURIComponent(deploymentId)}/crm/customers`, session, {
+        method: 'POST', body: { name: lead.name, email: lead.email },
+      });
+      if (!isCustomer(result)) throw new Error('The server did not confirm a valid CRM customer.');
+      setFeedback({ text: 'Added to site CRM. The submission and follow-up are unchanged.', error: false });
+    } catch (cause) {
+      setFeedback({ text: `Could not add to site CRM: ${errorMessage(cause)}`, error: true });
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+
+  return <div className="lead-crm-import">
+    <button type="button" className="secondary" aria-label={`Add ${lead.name} to site CRM`}
+      disabled={disabled || busy || (feedback !== undefined && !feedback.error)} onClick={() => void addToCRM()}>
+      {busy ? 'Adding to CRM...' : 'Add to CRM'}
+    </button>
+    {feedback && <p role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
+  </div>;
+}
+
 export function LaunchSubmissions({ deploymentId, session, filter, onClearFilter }: {
   deploymentId: string; session: Session; filter?: CampaignLeadFilter; onClearFilter: () => void;
 }) {
@@ -151,6 +187,7 @@ export function LaunchSubmissions({ deploymentId, session, filter, onClearFilter
           {lead.message && <p className="builder-inbox-message">{lead.message}</p>}
           <SubmissionTime value={lead.createdAt} />
           <LeadFollowUp lead={lead} disabled={deleting} save={followUp => saveFollowUp(lead.id, followUp)} />
+          <LeadCRMImport lead={lead} deploymentId={deploymentId} session={session} disabled={deleting} />
         </div>
         <button type="button" className="builder-inbox-delete" aria-label={`Delete submission from ${lead.name}`}
           disabled={deleting} onClick={() => void deleteLead(lead.id)}>Delete</button>

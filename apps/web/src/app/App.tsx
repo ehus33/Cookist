@@ -10,7 +10,7 @@ import { CompanyAgentHosting } from '../features/builder/CompanyAgentHosting';
 import { companyAgentHostingPath, companyAgentWorkspacePath, companyMarketplacePath, isLocalCompanyWorkspace } from '../features/builder/companyPackages';
 import { WorkspaceFeedback } from '../features/feedback/WorkspaceFeedback';
 import { isPaymentLink, PublishChecklist } from '../features/builder/PublishChecklist';
-import { deploymentLaunchPath, launchDeploymentId } from '../shared/launchRoute';
+import { deploymentCRMId, deploymentCRMPath, deploymentLaunchPath, launchDeploymentId } from '../shared/launchRoute';
 import { blockError, isPageBlock, removeBlock } from '../features/builder/pageBlocks';
 import type { PageBlock } from '../features/builder/pageBlocks';
 import { demoHandoffKey, isSiteStyle, readPortableDesign, siteStarters, type PortableDesign, type SiteStyle } from '../features/builder/siteStarters';
@@ -27,6 +27,7 @@ import { DynamicEditor } from '../features/builder/DynamicEditor';
 import { DynamicAdmin } from '../features/builder/DynamicAdmin';
 import { dynamicError, isDynamicConfig, type DynamicConfig } from '../features/builder/dynamicApps';
 import { canConvertToReact, compileReactSite, createReactSite, isReactSite, type ReactSite } from '../features/builder/reactSite';
+import { CRM } from '../features/crm/CRM';
 
 const ReactSiteEditor = lazy(() => import('../features/builder/ReactSiteEditor'));
 
@@ -175,6 +176,8 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   const reactEligible = !dynamic && canConvertToReact(blocks);
   const visibleDeployments = loadedActor === authenticatedSession?.actorId ? deployments : [];
   const launchId = launchDeploymentId(location.pathname);
+  const siteCrmId = deploymentCRMId(location.pathname);
+  const platformCrmPage = location.pathname === '/crm';
   const moneyAccountPage = location.pathname === '/money';
   const companyWorkspacePage = location.pathname === companyAgentWorkspacePath;
   const companyHostingPage = location.pathname === companyAgentHostingPath;
@@ -639,10 +642,33 @@ export function App({ authenticatedSession, onSignOut, authError }: {
     <nav className="workspace-nav" aria-label="Workspace">
       <a href="/" aria-current={location.pathname === '/' ? 'page' : undefined}>Deployments</a>
       <a href={companyMarketplacePath} aria-current={companyWorkspacePage || companyHostingPage ? 'location' : undefined}>Company Agents</a>
+      {authenticatedSession && ['platform_owner', 'customer_admin'].includes(currentAccess?.role ?? '')
+        && <a href="/crm" aria-current={platformCrmPage ? 'page' : undefined}>CRM</a>}
       {authenticatedSession && moneyEnabled && <a href="/money" aria-current={moneyAccountPage ? 'page' : undefined}>Money</a>}
     </nav>
     {authError && <p className="error" role="alert">{authError}</p>}
-    {companyHostingPage ? <section className="company-agent-workspace" aria-labelledby="worker-hosting-title">
+    {platformCrmPage ? authenticatedSession && ['platform_owner', 'customer_admin'].includes(currentAccess?.role ?? '')
+      ? <CRM key={`platform-crm:${authenticatedSession.actorId}`} basePath="/api/crm" session={authenticatedSession}
+        title="Customer CRM" description="Manage customer relationships across your platform and organization."
+        canManage={['platform_owner', 'customer_admin'].includes(currentAccess?.role ?? '')}
+        allowTenantId={currentAccess?.role === 'platform_owner'} />
+      : <section><h2>Customer CRM</h2>{!authenticatedSession
+        ? <p>Sign in with an authorized account to view CRM records.</p>
+        : loadError ? <p role="alert">{loadError}</p>
+        : !currentAccess ? <p role="status">Checking CRM access…</p>
+        : <p>CRM access is available to platform owners and organization managers.</p>}</section>
+      : siteCrmId ? authenticatedSession && currentAccess?.canDelete
+        && visibleDeployments.some(site => site.id === siteCrmId)
+        ? <CRM key={`site-crm:${authenticatedSession.actorId}:${siteCrmId}`}
+          basePath={`/api/deployments/${encodeURIComponent(siteCrmId)}/crm`} session={authenticatedSession}
+          title="Site CRM" description="Manage customer relationships for this site."
+          canManage={currentAccess.canDelete} backLink={{ href: deploymentLaunchPath(siteCrmId), label: 'Back to launch analytics' }} />
+        : <section><h2>Site CRM</h2>{!authenticatedSession
+          ? <p>Sign in with an authorized site manager account to view this CRM.</p>
+          : loadError ? <p role="alert">{loadError}</p>
+          : !currentAccess ? <p role="status">Checking CRM access…</p>
+          : <p>CRM access is available to authorized site managers.</p>}</section>
+      : companyHostingPage ? <section className="company-agent-workspace" aria-labelledby="worker-hosting-title">
       <h2 id="worker-hosting-title">Agent worker hosting</h2>
       <p>Publish a managed uptime worker for one of your sites. It runs on the server after you close this page.</p>
       {!authenticatedSession ? <p>Sign in to manage your site workers.</p>

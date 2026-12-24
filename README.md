@@ -691,6 +691,37 @@ or **Closed**, and optionally save a private note of up to 1,000 characters.
 Existing submissions start as **New**. Status and notes stay in the private inbox,
 are not included in waitlist CSV exports, and are removed when the submission is deleted.
 
+**Customer CRM:** The workspace **CRM** is available to the platform owner and
+organization administrators. The platform owner can enable it for tracking site
+owners; organization administrators only see their own organization's records.
+For each ready site, authorized managers can open **Customer CRM** and enable a
+separate CRM for that site's visitors. Site CRM requires the managed dynamic
+service and a paid, provisioned organization database (the platform owner uses
+the operator database). The platform CRM also uses the operator database. The
+database billing/migration rollout restrictions described above still apply.
+
+Both CRMs support manual customer entry, private notes, and the statuses **New**,
+**Contacted**, **Onboarding**, **Active**, and **Closed**. Pages contain up to
+10 customers, with a status filter. The platform CRM automatically records a
+site owner when their first site is successfully published while tracking is
+enabled. Automatically tracked platform accounts show their verified actor ID:
+the identity service does not provide their email, so separately entered manual
+platform contacts are not automatically merged with them. On sites with dynamic
+member accounts, site CRM records successful visitor registrations and sign-ins, including existing
+accounts from another site; matching email addresses on the same site are
+deduplicated. Existing entries are not imported automatically. Managers can
+manually add existing contacts or use **Add to CRM** on a saved lead without
+changing the Leads inbox. Form submissions alone do not automatically create
+CRM customers.
+
+Turning a CRM off stops tracking and hides its customers without deleting them.
+Turning it back on restores access to saved records. Permanently deleting a site
+also deletes its site CRM data, including pending records. Automatic records
+that cannot immediately reach DynamoDB are queued in the private deployment
+state and retried when the CRM is opened; a visitor sees a warning if tracking
+cannot be completed during registration or sign-in. Customer records can also
+be deleted individually.
+
 Operators can opt approved sites into new-lead email alerts. Set
 `COOKIST_LEAD_ALERT_RESEND_API_KEY` (a send-only key), `COOKIST_LEAD_ALERT_FROM`
 (a verified bare sender address), and `COOKIST_LEAD_ALERT_RECIPIENTS` (a JSON

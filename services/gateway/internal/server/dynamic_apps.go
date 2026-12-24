@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"math/big"
 	"mime"
@@ -667,7 +668,9 @@ func (w *deploymentWorker) dynamicPublicRoute(rw http.ResponseWriter, r *http.Re
 	case len(parts) == 3 && parts[1] == "auth" &&
 		(parts[2] == "signup" || parts[2] == "confirm" || parts[2] == "login" ||
 			parts[2] == "logout" || parts[2] == "forgot" || parts[2] == "reset"):
-		w.dynamic.auth(rw, r, parts[0], parts[2])
+		w.dynamic.auth(rw, r, parts[0], parts[2], func(email string) error {
+			return w.crmTrackVisitor(ctx, d, email)
+		})
 	case len(parts) == 2 && parts[1] == "me" && r.Method == http.MethodGet:
 		sub, err := w.dynamic.visitor(ctx, r)
 		if err != nil {
@@ -735,7 +738,7 @@ func (w *deploymentWorker) dynamicAdminRoute(rw http.ResponseWriter, r *http.Req
 	return true
 }
 
-func (s *dynamicService) auth(rw http.ResponseWriter, r *http.Request, app, action string) {
+func (s *dynamicService) auth(rw http.ResponseWriter, r *http.Request, app, action string, track func(string) error) {
 	if r.Method != http.MethodPost {
 		jsonError(rw, 405, "method_not_allowed", "Use POST for visitor authentication.")
 		return
@@ -876,7 +879,12 @@ func (s *dynamicService) auth(rw http.ResponseWriter, r *http.Request, app, acti
 	case "logout":
 		dynamicReply(rw, 200, map[string]bool{"signedOut": true})
 	case "signup":
-		dynamicReply(rw, 200, map[string]bool{"confirmationRequired": !result.UserConfirmed})
+		reply := map[string]any{"confirmationRequired": !result.UserConfirmed}
+		if err := track(input.Email); err != nil {
+			log.Printf("visitor CRM tracking failed for app %s: %v", app, err)
+			reply["crmWarning"] = "Your account was created, but customer tracking could not be completed. Sign in after confirming your email to retry."
+		}
+		dynamicReply(rw, 200, reply)
 	case "confirm":
 		dynamicReply(rw, 200, map[string]bool{"confirmed": true})
 	case "login":
@@ -892,9 +900,14 @@ func (s *dynamicService) auth(rw http.ResponseWriter, r *http.Request, app, acti
 			dynamicError(rw, errors.New("invalid visitor access token response"))
 			return
 		}
-		dynamicReply(rw, 200, map[string]any{
+		reply := map[string]any{
 			"accessToken": result.AuthenticationResult.AccessToken, "expiresIn": result.AuthenticationResult.ExpiresIn,
-		})
+		}
+		if err := track(input.Email); err != nil {
+			log.Printf("visitor CRM tracking failed for app %s: %v", app, err)
+			reply["crmWarning"] = "You are signed in, but customer tracking could not be completed. Please contact the site owner."
+		}
+		dynamicReply(rw, 200, reply)
 	}
 }
 
@@ -1130,25 +1143,36 @@ func (w *deploymentWorker) dynamicDeleteApp(ctx context.Context, id string) erro
 	if err != nil {
 		return err
 	}
+	d, err = w.ownedDeployment(d)
+	if err != nil {
+		return err
+	}
 	if d.Status != "deleting" && d.Status != "cleanup_failed" {
 		return errors.New("dynamic cleanup requires a stopped deployment")
 	}
 	design, err := readBuilderDesign(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil // A deployment without a saved design never enabled data access.
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return errors.New("cannot safely read dynamic cleanup configuration")
 	}
-	if design.Dynamic == nil {
+	_, crmErr := os.Stat(filepath.Join(dir, "crm.json"))
+	if crmErr != nil && !errors.Is(crmErr, os.ErrNotExist) {
+		return errors.New("cannot safely read CRM cleanup configuration")
+	}
+	hasCRM := crmErr == nil
+	if design.Dynamic == nil && !hasCRM {
 		return nil
 	}
 	if w.dynamic == nil {
 		return errors.New("dynamic cleanup requires the configured managed database")
 	}
-	collections := make([]string, 0, len(design.Dynamic.Collections))
-	for _, c := range design.Dynamic.Collections {
-		collections = append(collections, c.ID)
+	collections := []string{}
+	if design.Dynamic != nil {
+		for _, c := range design.Dynamic.Collections {
+			collections = append(collections, c.ID)
+		}
+	}
+	if hasCRM {
+		collections = append(collections, crmCollection)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
