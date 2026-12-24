@@ -175,6 +175,10 @@ func newGatewayWithLocalFeatures(coreURL, webDist string, origins []string, depl
 				agents.localRoute(w, r, moneyAccounts)
 				return
 			}
+			if r.URL.Path == companyRuntimeCanvasPath {
+				agents.localCanvasRoute(w, r, moneyAccounts)
+				return
+			}
 			if r.URL.Path == workspaceFeedbackPath && deployments == nil {
 				jsonError(w, 503, "feedback_unavailable", "Workspace feedback is not configured on this server.")
 				return
@@ -187,7 +191,7 @@ func newGatewayWithLocalFeatures(coreURL, webDist string, origins []string, depl
 				}
 				return
 			}
-			if r.URL.Path == workspaceFeedbackPath || r.URL.Path == "/api/builder-draft" || r.URL.Path == draftPreviewRoute || r.URL.Path == companyAgentsPath || r.URL.Path == "/api/deployment-access" || r.URL.Path == "/api/deployments" || strings.HasPrefix(r.URL.Path, "/api/deployments/") || r.URL.Path == "/api/crm" || strings.HasPrefix(r.URL.Path, "/api/crm/") {
+			if r.URL.Path == workspaceFeedbackPath || r.URL.Path == "/api/builder-draft" || r.URL.Path == draftPreviewRoute || r.URL.Path == companyAgentsPath || r.URL.Path == companyBuilderCanvasPath || r.URL.Path == "/api/deployment-access" || r.URL.Path == "/api/deployments" || strings.HasPrefix(r.URL.Path, "/api/deployments/") || r.URL.Path == "/api/crm" || strings.HasPrefix(r.URL.Path, "/api/crm/") {
 				if deployments == nil {
 					jsonError(w, 503, "deployments_disabled", "Deployments are not configured on this server.")
 				} else {
@@ -373,6 +377,20 @@ func Run() {
 	agents, err := openCompanyAgentRuntime(host, mode, models)
 	if err != nil {
 		log.Fatal(err)
+	}
+	if agents != nil {
+		root := strings.TrimSpace(os.Getenv("COOKIST_COMPANY_CANVAS_ROOT"))
+		if root == "" {
+			configDir, err := os.UserConfigDir()
+			if err != nil {
+				log.Fatalf("company agent canvas storage: %v", err)
+			}
+			root = filepath.Join(configDir, "Cookist", "company-agents")
+		}
+		if !filepath.IsAbs(root) {
+			log.Fatal("COOKIST_COMPANY_CANVAS_ROOT must be an absolute path")
+		}
+		agents.canvasRoot = root
 	}
 	switch env("COOKIST_COMPANY_RUNTIME_MODE", "local") {
 	case "local":

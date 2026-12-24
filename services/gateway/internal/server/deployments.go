@@ -230,6 +230,14 @@ func (w *deploymentWorker) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		w.companyAgentRoute(rw, r, access)
 		return
 	}
+	if r.URL.Path == companyBuilderCanvasPath {
+		if err := access.check("create", nil); err != nil {
+			builderAccessError(rw, err)
+		} else {
+			w.companyAgents.canvasRoute(rw, r, builderDraftOwner(access))
+		}
+		return
+	}
 	if w.crmRoute(rw, r, access) || w.dynamicAdminRoute(rw, r, access) || w.customDomainRoute(rw, r, access) || w.builderDesignRoute(rw, r, access) ||
 		w.siteWorkerRoute(rw, r, access) || w.publishCheckRoute(rw, r, access) || w.publishHistoryRoute(rw, r, access) || w.submissionsRoute(rw, r, access) {
 		return

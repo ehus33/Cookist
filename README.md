@@ -870,6 +870,28 @@ Use **Clear company history** before starting a different company or switching
 packages. This does not delete a separately saved builder draft. Manual builder edits are not sent
 back to the agents. Avoid putting credentials or private customer data in briefs.
 
+**Branching canvas:** Choose **Open branching canvas** in either agent workspace.
+Start a brief, select any completed node, and enter a revision to create another
+branch. Each run receives its own ancestors, not sibling branches. The canvas
+shows queued, running, completed, and failed runs; select a completed node to
+review its result or open its page in the visual builder. Drag nodes or use
+their directional buttons to arrange them. Clear the canvas separately from
+the original company history and saved builder drafts.
+
+Canvas history is stored locally per signed-in user (and per tenant in the
+builder workspace), including prompts and generated results. By default it is
+under the operating system's user configuration directory in
+`Cookist/company-agents`; set `COOKIST_COMPANY_CANVAS_ROOT` to an absolute
+directory to change it. Protect and back up that directory: Cookist requests
+restrictive file permissions where supported, but does not encrypt the files
+or manage Windows access-control lists. Use one gateway process
+per canvas directory. The canvas supports up to 60 nodes and a bounded
+ancestor context; start a new brief if a branch exceeds the context limit.
+Up to 16 runs can be queued across users, and the existing local runtime
+executes one at a time, including ordinary company-agent runs. Runs continue
+when the page closes, but a gateway restart marks unfinished runs as failed
+rather than rerunning them. Real-time multi-user collaboration is not supported.
+
 Choose **Visual builder** to open Cookist's Page studio. The left-hand Add elements
 sidebar has square icon tiles with visible labels; it stays within reach while
 scrolling on desktop and becomes a compact tile grid above the page on phones.

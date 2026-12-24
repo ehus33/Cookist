@@ -128,3 +128,42 @@ it('keeps an in-flight run when the same user refreshes their access token', asy
   fireEvent.click(screen.getByRole('button', { name: 'Clear company history' }));
   expect(api).toHaveBeenLastCalledWith('/api/company-agents', { ...session, token: 'renewed-token' }, expect.objectContaining({ method: 'DELETE' }));
 });
+
+it('branches from the selected completed canvas node and saves its position', async () => {
+  const session = { actorId: 'operator', token: 'test-token' };
+  const result = { package: 'strategist', historyId: 'root-history', positioning: 'Coffee for commuters.' };
+  const root = { id: 'root', parentId: '', prompt: 'Coffee carts', package: 'strategist', status: 'completed', x: 20, y: 20, result };
+  const canvas = { version: 1, nodes: [root] };
+  const branched = { version: 1, nodes: [root, { id: 'child', parentId: 'root', prompt: 'At stations',
+    package: 'strategist', status: 'completed', x: 360, y: 220,
+    result: { ...result, historyId: 'child-history', positioning: 'Coffee for station commuters.' } }] };
+  vi.mocked(api).mockResolvedValueOnce(null).mockResolvedValueOnce(canvas).mockResolvedValueOnce(branched)
+    .mockResolvedValueOnce({ ...branched, nodes: [{ ...root, x: 60 }, branched.nodes[1]] });
+  render(<CompanyAgentWorkspace session={session} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Open branching canvas' }));
+  const rootNode = await screen.findByRole('article', { name: 'Company Strategist: completed' });
+  fireEvent.click(within(rootNode).getByRole('button', { name: /Coffee carts/ }));
+  expect(screen.getByText('Coffee for commuters.')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Branch revision'), { target: { value: 'At stations' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create branch' }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith('/api/company-agents/canvas', session, expect.objectContaining({
+    method: 'POST', body: { parentId: 'root', prompt: 'At stations', package: 'strategist' },
+  })));
+  expect(await screen.findByText('At stations')).toBeVisible();
+  fireEvent.click(within(rootNode).getByRole('button', { name: 'Move right' }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith('/api/company-agents/canvas', session, expect.objectContaining({
+    method: 'PATCH', body: { id: 'root', x: 60, y: 20 },
+  })));
+});
+
+it('refreshes queued canvas runs until they complete', async () => {
+  const session = { actorId: 'operator', token: 'test-token' };
+  const queued = { id: 'run', parentId: '', prompt: 'Coffee carts', package: 'strategist', status: 'queued', x: 20, y: 20 };
+  vi.mocked(api).mockResolvedValueOnce(null).mockResolvedValueOnce({ version: 1, nodes: [queued] })
+    .mockResolvedValueOnce({ version: 1, nodes: [{ ...queued, status: 'completed',
+      result: { package: 'strategist', historyId: 'history', positioning: 'Done.' } }] });
+  render(<CompanyAgentWorkspace session={session} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Open branching canvas' }));
+  expect(await screen.findByText('Status: queued')).toBeVisible();
+  expect(await screen.findByText('Status: completed', {}, { timeout: 5000 })).toBeVisible();
+});
