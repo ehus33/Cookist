@@ -1,5 +1,11 @@
 # @cookist/web
 
+## 1.28.0
+
+### Minor Changes
+
+- 5b2305b: Add a persistent branching canvas for local company agent runs.
+
 ## 1.27.0
 
 ### Minor Changes
