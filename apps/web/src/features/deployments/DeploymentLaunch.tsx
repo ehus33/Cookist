@@ -3,6 +3,7 @@ import { LaunchWorkspace } from '../builder/LaunchWorkspace';
 import { PublishHistory } from '../builder/PublishHistory';
 import { SiteDomain } from '../domains/SiteDomain';
 import type { Deployment, DeploymentAccess } from './deployment';
+import { deploymentCRMPath } from '../../shared/launchRoute';
 
 type LaunchProps = {
   deployment?: Deployment; access: DeploymentAccess | null; session?: Session; error: string;
@@ -34,6 +35,8 @@ export function DeploymentLaunch(props: LaunchProps) {
   return <section className="launch-report-page">
     <a className="launch-back" href="/"><span aria-hidden="true">&larr;</span> Back to deployments</a>
     <h2>{props.deployment ? `Launch analytics for ${props.deployment.name}` : 'Launch analytics'}</h2>
+    {props.deployment && props.access?.canDelete &&
+      <a className="deployment-action-link" href={deploymentCRMPath(props.deployment.id)}>Open site CRM</a>}
     <LaunchContent {...props} />
   </section>;
 }

@@ -165,6 +165,22 @@ describe('Cognito authentication', () => {
     expect(mocks.signinRedirect).toHaveBeenCalledWith({ state: '/money' });
   });
 
+  it('retains the selected agent through sign-in', async () => {
+    window.history.replaceState(null, '', '/agents/hosting?agent=strategist&agentPurchase=returned');
+    render(<Authentication />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in or sign up' }));
+    expect(mocks.signinRedirect).toHaveBeenCalledWith({ state: '/agents/hosting?agent=strategist' });
+  });
+
+  it('retains a requested agent checkout through sign-in', async () => {
+    window.history.replaceState(null, '', '/agents/hosting?agent=strategist&checkout=1');
+    render(<Authentication />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in or sign up' }));
+    expect(mocks.signinRedirect).toHaveBeenCalledWith({ state: '/agents/hosting?agent=strategist&checkout=1' });
+    expect(authReturnPath('/agents/hosting?agent=strategist&checkout=1')).toBe('/agents/hosting?agent=strategist&checkout=1');
+    expect(authReturnPath('/agents/hosting?agent=strategist&checkout=1&next=https://example.com')).toBe('/');
+  });
+
   it('restores only supported app routes from authentication state', () => {
     expect(authReturnPath('/money')).toBe('/money');
     expect(authReturnPath(`/deployments/${'a'.repeat(32)}/launch`)).toBe(`/deployments/${'a'.repeat(32)}/launch`);

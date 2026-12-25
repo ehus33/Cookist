@@ -211,6 +211,12 @@ func (s *dynamoDynamicStore) Create(ctx context.Context, app, collection string,
 	if err != nil {
 		return err
 	}
+	if collection == crmCollection {
+		_, err = s.client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: []types.TransactWriteItem{
+			{Put: &types.Put{TableName: aws.String(s.table), Item: item, ConditionExpression: aws.String("attribute_not_exists(PK)")}},
+		}})
+		return dynamicTransactionError(err, false)
+	}
 	_, err = s.client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: []types.TransactWriteItem{
 		{Update: &types.Update{
 			TableName: aws.String(s.table), Key: dynamicKey(app, collection, "META"),
@@ -268,6 +274,15 @@ func (s *dynamoDynamicStore) Delete(ctx context.Context, app, collection, id str
 		return store.Delete(ctx, app, collection, id, version, owner)
 	}
 	condition, names, values := dynamicVersionCondition(version, owner)
+	if collection == crmCollection {
+		_, err := s.client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: []types.TransactWriteItem{
+			{Delete: &types.Delete{
+				TableName: aws.String(s.table), Key: dynamicKey(app, collection, "RECORD#"+id),
+				ConditionExpression: aws.String(condition), ExpressionAttributeNames: names, ExpressionAttributeValues: values,
+			}},
+		}})
+		return dynamicTransactionError(err, false)
+	}
 	_, err := s.client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: []types.TransactWriteItem{
 		{Update: &types.Update{
 			TableName: aws.String(s.table), Key: dynamicKey(app, collection, "META"),
@@ -328,7 +343,7 @@ func (s *dynamoDynamicStore) DeleteApp(ctx context.Context, app string, collecti
 	for _, collection := range collections {
 		after := ""
 		for page := 0; ; page++ {
-			if page >= 40 {
+			if page >= 40 && collection != crmCollection {
 				return errors.New("dynamic cleanup pagination exceeded its bound")
 			}
 			input := &dynamodb.QueryInput{

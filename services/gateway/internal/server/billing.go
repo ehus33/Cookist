@@ -25,6 +25,7 @@ type stripeBilling struct {
 	databasePrice               string
 	usage                       *databaseUsageBilling
 	live                        bool
+	agentPrices                 map[string]string
 }
 
 type tenantBilling struct {
@@ -422,6 +423,9 @@ func (w *deploymentWorker) billingRoute(rw http.ResponseWriter, r *http.Request)
 		w.billingError(rw, err)
 		return
 	}
+	if w.agentBillingRoute(rw, r, access) {
+		return
+	}
 	if w.siteBillingRoute(rw, r, access) {
 		return
 	}
@@ -506,6 +510,27 @@ func (w *deploymentWorker) billingWebhook(rw http.ResponseWriter, r *http.Reques
 	if err != nil || event.Livemode != w.billing.live || event.Account != "" {
 		jsonError(rw, 400, "invalid_webhook", "Invalid Stripe webhook signature, API version, account or mode.")
 		return
+	}
+	if event.Type == "checkout.session.completed" || event.Type == "checkout.session.async_payment_succeeded" ||
+		event.Type == "checkout.session.async_payment_failed" {
+		var session struct {
+			ID       string            `json:"id"`
+			Metadata map[string]string `json:"metadata"`
+		}
+		if event.Data == nil || json.Unmarshal(event.Data.Raw, &session) != nil {
+			jsonError(rw, 400, "invalid_webhook", "Stripe event lacks a checkout session.")
+			return
+		}
+		if orderID := session.Metadata["CookistAgentOrder"]; orderID != "" {
+			ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+			defer cancel()
+			if err := w.billing.agentWebhook(ctx, orderID, session.ID); err != nil {
+				w.billingError(rw, err)
+				return
+			}
+			rw.WriteHeader(http.StatusNoContent)
+			return
+		}
 	}
 	switch event.Type {
 	case "checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed",

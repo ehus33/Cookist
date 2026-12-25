@@ -1,6 +1,6 @@
 {
   "name": "@cookist/web",
-  "version": "1.26.0",
+  "version": "1.28.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,6 +12,7 @@
   "dependencies": {
     "@stripe/connect-js": "3.5.1",
     "@stripe/react-connect-js": "3.5.2",
+    "fflate": "0.8.4",
     "monaco-editor": "0.58.0",
     "oidc-client-ts": "^3.5.0",
     "react": "^19.2.0",

@@ -691,6 +691,37 @@ or **Closed**, and optionally save a private note of up to 1,000 characters.
 Existing submissions start as **New**. Status and notes stay in the private inbox,
 are not included in waitlist CSV exports, and are removed when the submission is deleted.
 
+**Customer CRM:** The workspace **CRM** is available to the platform owner and
+organization administrators. The platform owner can enable it for tracking site
+owners; organization administrators only see their own organization's records.
+For each ready site, authorized managers can open **Customer CRM** and enable a
+separate CRM for that site's visitors. Site CRM requires the managed dynamic
+service and a paid, provisioned organization database (the platform owner uses
+the operator database). The platform CRM also uses the operator database. The
+database billing/migration rollout restrictions described above still apply.
+
+Both CRMs support manual customer entry, private notes, and the statuses **New**,
+**Contacted**, **Onboarding**, **Active**, and **Closed**. Pages contain up to
+10 customers, with a status filter. The platform CRM automatically records a
+site owner when their first site is successfully published while tracking is
+enabled. Automatically tracked platform accounts show their verified actor ID:
+the identity service does not provide their email, so separately entered manual
+platform contacts are not automatically merged with them. On sites with dynamic
+member accounts, site CRM records successful visitor registrations and sign-ins, including existing
+accounts from another site; matching email addresses on the same site are
+deduplicated. Existing entries are not imported automatically. Managers can
+manually add existing contacts or use **Add to CRM** on a saved lead without
+changing the Leads inbox. Form submissions alone do not automatically create
+CRM customers.
+
+Turning a CRM off stops tracking and hides its customers without deleting them.
+Turning it back on restores access to saved records. Permanently deleting a site
+also deletes its site CRM data, including pending records. Automatic records
+that cannot immediately reach DynamoDB are queued in the private deployment
+state and retried when the CRM is opened; a visitor sees a warning if tracking
+cannot be completed during registration or sign-in. Customer records can also
+be deleted individually.
+
 Operators can opt approved sites into new-lead email alerts. Set
 `COOKIST_LEAD_ALERT_RESEND_API_KEY` (a send-only key), `COOKIST_LEAD_ALERT_FROM`
 (a verified bare sender address), and `COOKIST_LEAD_ALERT_RECIPIENTS` (a JSON
@@ -749,7 +780,9 @@ Draft Inspector in [`apps/web/public/agent-template`](apps/web/public/agent-temp
 entry point, schemas, requested tools and runtime limit, and `marketplace.json`
 supplies the listing and a sample run. The two manifests reference the same
 agent version. The template is deterministic, uses only the Python standard
-library, and requests no tools.
+library, and requests no tools. The marketplace can download these files
+together as `draft-inspector.zip`; this starter package is not a purchased
+agent and cannot yet be published to a site.
 
 Run the listing example with Python 3.12 from the repository root in PowerShell:
 
@@ -772,6 +805,68 @@ browser, and resumes enabled checks from deployment storage after a restart.
 Use **Refresh status** to see the last check or **Pause worker** to stop checks.
 This worker monitors the site; it does not serve requests, repair outages, run
 uploaded packages, or incur usage charges.
+
+**Purchased site agents:** Each first-party package's `marketplace.json` defines
+its one-time publication price: $12 USD for each specialist and $29 USD for
+Company Builder. The purchase is per account, not per site, and grants permission
+to publish that agent to eligible sites. With hosted Stripe billing configured,
+choose **Publish** on the marketplace listing or open the agent library at
+`/agents/hosting` to purchase through Stripe Checkout. Publish starts checkout
+after sign-in for an available agent that the account does not already own.
+A verified paid webhook grants the signed-in user access to a ZIP
+containing `agent.py`, `agent.json`, and `marketplace.json`. Preset JSON files
+and the free Draft Inspector starter are separate from these purchased packages.
+Source packages are not DRM: purchase verification controls Cookist's download,
+canvas, and hosted-agent services, not what someone can do with copied source.
+
+To enable purchases and AWS hosting, an operator must:
+
+1. Configure the existing hosted deployment worker and Stripe billing, including
+   an HTTPS `COOKIST_PUBLIC_ORIGIN`, a restricted Stripe secret key, the existing
+   site subscription price, and a webhook signing secret. Create distinct active
+   fixed one-time Stripe prices for the desired agents in the same Stripe mode,
+   with amounts and currency exactly matching the relevant trusted manifest in
+   [`agent_packages`](services/gateway/internal/server/agent_packages). The
+   gateway refuses to create checkout if the Stripe price differs.
+   Set `COOKIST_AGENT_PRICES` to a JSON object mapping agent IDs to those price
+   IDs, for example `{"strategist":"price_REPLACE","launch-planner":"price_OTHER"}`.
+   Supported IDs are `strategist`, `launch-planner`, `website-copywriter`, and
+   `company-builder`; unlisted agents cannot be purchased. Subscribe the existing
+   `/api/billing/webhook` endpoint to `checkout.session.completed` and
+   `checkout.session.async_payment_succeeded`. The redirect is not proof of
+   purchase. Refunded, partially refunded, or disputed payments lose access.
+2. Review the opt-in Terraform in
+   [`services/gateway/terraform/agent-hosting`](services/gateway/terraform/agent-hosting).
+   Supply exact authorized `bedrock_model_arns`, review and apply it in the
+   deployment account, and attach its `worker_policy_arn` output to the deployment
+   worker's existing IAM role. Set `COOKIST_AGENT_LAMBDA_ROLE_ARN` to its
+   `runtime_role_arn` output and `COOKIST_AGENT_BEDROCK_MODEL_ID` to an enabled,
+   Converse-compatible Bedrock model or inference profile ID. The worker must
+   retain its existing deployment permissions. Model and region availability,
+   any additional inference-profile model permissions, and Bedrock access are
+   the operator's responsibility. The module is not applied automatically.
+3. Keep the gateway's deployment and billing volumes persistent and backed up:
+   they contain purchase/order records, site associations, and pending operations.
+   Keep Stripe secrets in a secret manager, not in source control. Configure
+   CloudWatch alarms, AWS budgets and appropriate account concurrency limits;
+   this feature does not impose a separate per-function concurrency cap. Lambda,
+   Bedrock, and logging can incur AWS charges. Agent compute usage is not yet
+   metered or billed to customers by the application; existing database usage
+   billing does not cover it.
+
+Select a ready site, open **Manage site agents**, and publish an owned agent.
+The gateway installs its own first-party code as a private Lambda function; it
+does not execute uploaded or edited packages and does not create a public
+function URL. Enter a brief and use **Run agent** to send the site's saved
+builder text (or a bounded published HTML excerpt) to Bedrock. Results are
+suggestions or drafts only: agents do not autonomously edit or republish the
+site, handle visitor requests, or run on a schedule. Review outputs before use.
+Unpublish every agent before deleting its site. Users can unpublish their own
+agents even if their purchase is later refunded; administrators may need to
+coordinate removal of other users' agents. Keep billing and hosting configured
+until cleanup is complete. Uncertain operations and stale lock files require
+operator investigation and reconciliation before retrying; do not remove a lock
+while an operation is active.
 
 Run a native, loopback-only gateway with `HOST=127.0.0.1`, Cognito mode, and
 matching core authentication. The standalone runtime does not need the deployment
@@ -838,6 +933,34 @@ after its last successful run; it is also lost on gateway restart.
 Use **Clear company history** before starting a different company or switching
 packages. This does not delete a separately saved builder draft. Manual builder edits are not sent
 back to the agents. Avoid putting credentials or private customer data in briefs.
+
+**Branching canvas:** With hosted billing configured, only verified purchased
+agents and their branches appear. Existing unowned history is retained but
+hidden, including after a refund. Without purchase verification, runs are
+blocked and existing history is preserved. The original local agent workspace
+remains available independently of the canvas.
+
+Choose **Open branching canvas** in either agent workspace.
+Start a brief, select any completed node, and enter a revision to create another
+branch. Each run receives its own ancestors, not sibling branches. The canvas
+shows queued, running, completed, and failed runs; select a completed node to
+review its result or open its page in the visual builder. Drag nodes or use
+their directional buttons to arrange them. Clear the canvas separately from
+the original company history and saved builder drafts.
+
+Canvas history is stored locally per signed-in user (and per tenant in the
+builder workspace), including prompts and generated results. By default it is
+under the operating system's user configuration directory in
+`Cookist/company-agents`; set `COOKIST_COMPANY_CANVAS_ROOT` to an absolute
+directory to change it. Protect and back up that directory: Cookist requests
+restrictive file permissions where supported, but does not encrypt the files
+or manage Windows access-control lists. Use one gateway process
+per canvas directory. The canvas supports up to 60 nodes and a bounded
+ancestor context; start a new brief if a branch exceeds the context limit.
+Up to 16 runs can be queued across users, and the existing local runtime
+executes one at a time, including ordinary company-agent runs. Runs continue
+when the page closes, but a gateway restart marks unfinished runs as failed
+rather than rerunning them. Real-time multi-user collaboration is not supported.
 
 Choose **Visual builder** to open Cookist's Page studio. The left-hand Add elements
 sidebar has square icon tiles with visible labels; it stays within reach while
@@ -1015,7 +1138,8 @@ by installing this code.
    `COOKIST_STRIPE_MODE=test`, `COOKIST_STRIPE_SECRET_KEY=sk_test_...`,
    `COOKIST_STRIPE_WEBHOOK_SECRET=whsec_...`, and
    `COOKIST_PUBLIC_ORIGIN` to the exact HTTPS application origin (no path or
-   trailing slash). Test mode also permits explicit loopback HTTP IP origins.
+   trailing slash). Test mode also permits explicit loopback HTTP IP origins
+   when the gateway itself binds to an explicit loopback IP.
    Configure `ALLOWED_ORIGINS` separately for that origin. Never put secret keys
    in `VITE_` variables, browser code, build arguments or committed files.
 3. Configure Stripe Customer Portal for subscription/payment-method management.

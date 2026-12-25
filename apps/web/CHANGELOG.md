@@ -1,5 +1,27 @@
 # @cookist/web
 
+## 1.28.1
+
+### Patch Changes
+
+- Offer the Python agent starter files together as a ZIP package.
+- Start the selected agent's Stripe checkout after sign-in.
+- Offer verified agent purchases and on-demand AWS site-agent hosting.
+- Keep the agent canvas empty until purchased-agent ownership can be verified.
+- Show manifest-defined publication prices and link agents to site hosting.
+
+## 1.28.0
+
+### Minor Changes
+
+- 5b2305b: Add a persistent branching canvas for local company agent runs.
+
+## 1.27.0
+
+### Minor Changes
+
+- Add opt-in platform and per-site customer CRM tracking with onboarding statuses, private notes, lead import, and paginated customer lists.
+
 ## 1.26.0
 
 ### Minor Changes

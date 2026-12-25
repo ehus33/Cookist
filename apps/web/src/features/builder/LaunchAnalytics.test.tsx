@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as apiModule from '../../shared/api';
 import { LaunchAnalytics, waitlistCsv } from './LaunchAnalytics';
@@ -7,6 +7,41 @@ import { LaunchWorkspace } from './LaunchWorkspace';
 
 const session = { actorId: 'owner', token: 'test-token' };
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+it('imports a saved submission into site CRM without changing the lead or its follow-up', async () => {
+  const lead = { id: 'lead', formId: 'form', kind: 'contact', name: 'Visitor', email: 'lead@example.org',
+    message: 'Question', createdAt: '2026-08-15T00:00:00Z', followUp: { status: 'contacted', note: 'Already replied.' } };
+  const request = vi.spyOn(apiModule, 'api').mockImplementation(async (_path, _session, options) => options?.method === 'POST'
+    ? { id: 'customer', tenantId: 'tenant', name: lead.name, email: lead.email, status: 'new', note: '',
+      createdAt: lead.createdAt, updatedAt: lead.createdAt }
+    : [lead]);
+  render(<LaunchSubmissions deploymentId="site" session={session} onClearFilter={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Add Visitor to site CRM' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Added to site CRM. The submission and follow-up are unchanged.');
+  expect(request).toHaveBeenLastCalledWith('/api/deployments/site/crm/customers', session, {
+    method: 'POST', body: { name: 'Visitor', email: 'lead@example.org' },
+  });
+  expect(screen.getByText('Question')).toBeVisible();
+  fireEvent.click(screen.getByText('Follow-up: Contacted'));
+  expect(screen.getByRole('textbox', { name: /Private note/ })).toHaveValue('Already replied.');
+  expect(screen.getByRole('button', { name: 'Add Visitor to site CRM' })).toBeDisabled();
+  expect(request.mock.calls.filter(([, , options]) => options?.method === 'PATCH' || options?.method === 'DELETE')).toHaveLength(0);
+});
+
+it.each(['CRM is disabled', 'Customer already exists'])('shows CRM import failure: %s', async message => {
+  const lead = { id: 'lead', formId: 'form', kind: 'contact', name: 'Visitor', email: 'lead@example.org',
+    message: 'Question', createdAt: '2026-08-15T00:00:00Z' };
+  const request = vi.spyOn(apiModule, 'api').mockImplementation(async (_path, _session, options) => {
+    if (options?.method === 'POST') throw new apiModule.ApiError(message, 409);
+    return [lead];
+  });
+  render(<LaunchSubmissions deploymentId="site" session={session} onClearFilter={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Add Visitor to site CRM' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  expect(screen.getByText('Question')).toBeVisible();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Add Visitor to site CRM' })).toBeEnabled());
+  expect(request.mock.calls.filter(([, , options]) => options?.method === 'PATCH' || options?.method === 'DELETE')).toHaveLength(0);
+});
 
 it('shows daily and campaign conversion for the reporting window', async () => {
   vi.spyOn(apiModule, 'api').mockResolvedValue({

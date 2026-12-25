@@ -8,6 +8,7 @@ export const companyPackages = {
 } as const;
 
 export type CompanyPackage = keyof typeof companyPackages;
+export type AgentLibrary = { purchasedPackages: CompanyPackage[]; availablePackages: CompanyPackage[] };
 export const companyMarketplacePath = '/agents';
 export const companyAgentWorkspacePath = '/agents/workspace';
 export const companyAgentHostingPath = '/agents/hosting';
@@ -16,8 +17,28 @@ export const companyPackageByteLimit = 1024;
 const format = 'roolinx-company-agent';
 const version = 1;
 
+export function downloadBlob(data: Blob, filename: string) {
+  const url = URL.createObjectURL(data);
+  const link = document.createElement('a');
+  try {
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+  } finally {
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
+
 export function isCompanyPackage(value: unknown): value is CompanyPackage {
   return typeof value === 'string' && Object.hasOwn(companyPackages, value);
+}
+
+export function isAgentLibrary(value: unknown): value is AgentLibrary {
+  return !!value && typeof value === 'object' && 'purchasedPackages' in value && Array.isArray(value.purchasedPackages)
+    && value.purchasedPackages.every(isCompanyPackage) && 'availablePackages' in value && Array.isArray(value.availablePackages)
+    && value.availablePackages.every(isCompanyPackage);
 }
 
 export function companyPackageDownload(id: CompanyPackage) {

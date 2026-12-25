@@ -3,9 +3,10 @@ import { api, ApiError, errorMessage } from '../../shared/api';
 import type { Session } from '../../shared/types';
 import { companyBundle, companyMarketplacePath, companyPackageByteLimit, companyPackages, isCompanyPackage,
   parseCompanyPackage, type CompanyPackage } from './companyPackages';
+import { CompanyCanvas } from './CompanyCanvas';
+import { parseResult, type CompanyResult } from './companyAgentResults';
 import './companyAgents.css';
 
-type CompanyResult<Draft> = { draft?: Draft; plan?: string[]; positioning?: string; historyId: string; package: CompanyPackage };
 export function CompanyAgents<Draft>({ session, canApply, isDraft, onApply, runtimePreview }: {
   session: Session;
   canApply?: boolean;
@@ -21,6 +22,7 @@ export function CompanyAgents<Draft>({ session, canApply, isDraft, onApply, runt
   const [selectedPackage, setSelectedPackage] = useState<CompanyPackage>(companyBundle);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
+  const [canvasOpen, setCanvasOpen] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const latestSession = useRef(session);
   const promptTooLong = new TextEncoder().encode(prompt.trim()).length > 1200;
@@ -97,6 +99,11 @@ export function CompanyAgents<Draft>({ session, canApply, isDraft, onApply, runt
         {!runtimePreview && <> <a className="app-inline-link" href={companyMarketplacePath}>Browse agent packages</a>.</>}
       </p>
     </div>
+    <button type="button" className="secondary" onClick={() => setCanvasOpen(value => !value)}>
+      {canvasOpen ? 'Return to company agents' : 'Open branching canvas'}
+    </button>
+    {canvasOpen ? <CompanyCanvas session={session} path={`${path}/canvas`} isDraft={isDraft}
+      canApply={canApply} onApply={onApply} runtimePreview={runtimePreview} /> : <>
     {error && <p role="alert">{error}</p>}
     {result === undefined ? error
       ? <button type="button" className="secondary" onClick={() => setReload(value => value + 1)}>Reload company workspace</button>
@@ -145,27 +152,6 @@ export function CompanyAgents<Draft>({ session, canApply, isDraft, onApply, runt
           </div>)}
         </div>}
       </>}
+    </>}
   </section>;
-}
-
-function parseResult<Draft>(value: unknown, isDraft: (value: unknown) => value is Draft): CompanyResult<Draft> {
-  const invalid = () => new Error('The server returned an invalid company agent result.');
-  if (!value || typeof value !== 'object' || !('historyId' in value) || typeof value.historyId !== 'string' || !value.historyId) throw invalid();
-  const id = 'package' in value ? value.package : companyBundle;
-  if (!isCompanyPackage(id)) throw invalid();
-  const result: CompanyResult<Draft> = { historyId: value.historyId, package: id };
-  if (id === companyBundle || id === 'website-copywriter') {
-    if (!('draft' in value) || !isDraft(value.draft)) throw invalid();
-    result.draft = value.draft;
-  }
-  if (id === companyBundle || id === 'launch-planner') {
-    if (!('plan' in value) || !Array.isArray(value.plan) || value.plan.length < 3 || value.plan.length > 5
-      || !value.plan.every((step): step is string => typeof step === 'string' && !!step.trim())) throw invalid();
-    result.plan = value.plan;
-  }
-  if (id === 'strategist') {
-    if (!('positioning' in value) || typeof value.positioning !== 'string' || !value.positioning.trim()) throw invalid();
-    result.positioning = value.positioning;
-  }
-  return result;
 }

@@ -96,6 +96,35 @@ func TestDynamicDynamoAtomicCounterVersionAndOwnership(t *testing.T) {
 	}
 }
 
+func TestCRMDynamoConditionalWritesDoNotUseCollectionCounter(t *testing.T) {
+	app := strings.Repeat("a", 32)
+	record := dynamicRecord{ID: strings.Repeat("b", 32), Owner: "tenant-one", Version: 1,
+		Values: map[string]any{"status": "new"}, CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z"}
+	client := &dynamicDynamoFixture{}
+	store := &dynamoDynamicStore{client: client, table: "dynamic-records"}
+	client.transact = func(in *dynamodb.TransactWriteItemsInput) (*dynamodb.TransactWriteItemsOutput, error) {
+		if len(in.TransactItems) != 1 || in.TransactItems[0].Put == nil ||
+			aws.ToString(in.TransactItems[0].Put.ConditionExpression) != "attribute_not_exists(PK)" ||
+			dynamicString(in.TransactItems[0].Put.Item, "PK") != dynamicPK(app, crmCollection) {
+			t.Fatal("CRM create must conditionally write its own partition without a counter")
+		}
+		return nil, &types.TransactionCanceledException{CancellationReasons: []types.CancellationReason{{Code: aws.String("ConditionalCheckFailed")}}}
+	}
+	if err := store.Create(context.Background(), app, crmCollection, record); !errors.Is(err, errDynamicConflict) {
+		t.Fatalf("duplicate CRM customer should conflict: %v", err)
+	}
+	client.transact = func(in *dynamodb.TransactWriteItemsInput) (*dynamodb.TransactWriteItemsOutput, error) {
+		if len(in.TransactItems) != 1 || in.TransactItems[0].Delete == nil ||
+			aws.ToString(in.TransactItems[0].Delete.ConditionExpression) != "#version = :version AND #owner = :owner" {
+			t.Fatal("CRM delete must verify version and ownership without a counter")
+		}
+		return &dynamodb.TransactWriteItemsOutput{}, nil
+	}
+	if err := store.Delete(context.Background(), app, crmCollection, record.ID, 1, record.Owner); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDynamicDynamoScopedQueriesAndCleanup(t *testing.T) {
 	app := strings.Repeat("a", 32)
 	id := strings.Repeat("b", 32)

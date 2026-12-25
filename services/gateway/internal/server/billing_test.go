@@ -390,3 +390,26 @@ func TestStripeRejectsUnsafeConfiguration(t *testing.T) {
 		t.Fatal("live key accepted in test mode")
 	}
 }
+
+func TestDeploymentPublicOriginForLocalStripeTests(t *testing.T) {
+	tests := []struct {
+		name, origin, host, mode, billing string
+		valid                             bool
+	}{
+		{"https", "https://portal.example", "0.0.0.0", "live", "true", true},
+		{"test loopback", "http://127.0.0.1:18088", "127.0.0.1", "test", "true", true},
+		{"live", "http://127.0.0.1:18088", "127.0.0.1", "live", "true", false},
+		{"disabled", "http://127.0.0.1:18088", "127.0.0.1", "test", "false", false},
+		{"public bind", "http://127.0.0.1:18088", "0.0.0.0", "test", "true", false},
+		{"localhost name", "http://localhost:18088", "127.0.0.1", "test", "true", false},
+		{"public origin", "http://example.com", "127.0.0.1", "test", "true", false},
+		{"path", "http://127.0.0.1:18088/checkout", "127.0.0.1", "test", "true", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := validDeploymentPublicOrigin(tt.origin, tt.host, tt.mode, tt.billing); got != tt.valid {
+				t.Fatalf("validDeploymentPublicOrigin = %t, want %t", got, tt.valid)
+			}
+		})
+	}
+}

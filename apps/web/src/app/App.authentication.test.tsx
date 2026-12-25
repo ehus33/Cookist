@@ -34,6 +34,9 @@ it('provides sign-out for an authenticated account', () => {
 it('keeps the worker hosting deep link through sign-in and loads eligible sites there', async () => {
   const path = '/agents/hosting';
   expect(authReturnPath(path)).toBe(path);
+  expect(authReturnPath(`${path}?agent=strategist`)).toBe(`${path}?agent=strategist`);
+  expect(authReturnPath(`${path}?agent=unknown`)).toBe('/');
+  expect(authReturnPath(`${path}?agent=strategist&next=https://example.com`)).toBe('/');
   window.history.replaceState(null, '', path);
   vi.spyOn(apiModule, 'api').mockImplementation(async route => {
     switch (route) {
