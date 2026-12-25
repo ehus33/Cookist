@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "agentId": "company-builder",
+  "agentVersion": "1.0.0",
+  "name": "Company Builder",
+  "description": "Create a launch plan and an editable landing page.",
+  "publishPrice": { "amount": 2900, "currency": "usd", "type": "one_time" }
+}

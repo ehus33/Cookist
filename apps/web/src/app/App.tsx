@@ -670,7 +670,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
           : <p>CRM access is available to authorized site managers.</p>}</section>
       : companyHostingPage ? <section className="company-agent-workspace" aria-labelledby="worker-hosting-title">
       <h2 id="worker-hosting-title">Agent worker hosting</h2>
-      <p>Publish a managed uptime worker for one of your sites. It runs on the server after you close this page.</p>
+      <p>Manage purchased site agents and your site's uptime worker.</p>
       {!authenticatedSession ? <p>Sign in to manage your site workers.</p>
         : loadError ? <p role="alert">{loadError}</p>
         : !currentAccess ? <p role="status">Checking deployment access...</p>

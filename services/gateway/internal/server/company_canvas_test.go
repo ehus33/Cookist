@@ -167,6 +167,7 @@ func TestCompanyCanvasGatewayIdentity(t *testing.T) {
 		default:
 			w.WriteHeader(http.StatusUnauthorized)
 		}
+
 	}))
 	defer core.Close()
 	agents := newCompanyAgents("", [3]string{})
@@ -183,28 +184,118 @@ func TestCompanyCanvasGatewayIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, test := range []struct {
-		token string
-		found bool
-	}{
-		{"seller-a", true}, {"seller-b", false},
-	} {
+	for _, token := range []string{"seller-a", "seller-b"} {
 		req := httptest.NewRequest(http.MethodGet, companyRuntimeCanvasPath, nil)
-		req.Header.Set("Authorization", "Bearer "+test.token)
+		req.Header.Set("Authorization", "Bearer "+token)
 		rec := httptest.NewRecorder()
 		gateway.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "Private brief") != test.found {
-			t.Fatalf("canvas identity boundary failed: %d %s", rec.Code, rec.Body.String())
+		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "Private brief") ||
+			!strings.Contains(rec.Body.String(), `"purchasedPackages":[]`) ||
+			!strings.Contains(rec.Body.String(), `"purchasesAvailable":false`) {
+			t.Fatalf("canvas exposed unverified ownership: %d %s", rec.Code, rec.Body.String())
 		}
 	}
-	req := httptest.NewRequest(http.MethodPost, companyRuntimeCanvasPath,
-		strings.NewReader(`{"prompt":"New brief","package":"strategist"}`))
-	req.Header.Set("Authorization", "Bearer seller-b")
-	rec := httptest.NewRecorder()
-	gateway.ServeHTTP(rec, req)
-	var submitted companyCanvas
-	if rec.Code != http.StatusAccepted || json.Unmarshal(rec.Body.Bytes(), &submitted) != nil || len(submitted.Nodes) != 1 {
-		t.Fatalf("canvas gateway did not enqueue a run: %d %s", rec.Code, rec.Body.String())
+	for _, method := range []string{http.MethodPost, http.MethodPatch, http.MethodDelete} {
+		req := httptest.NewRequest(method, companyRuntimeCanvasPath,
+			strings.NewReader(`{"prompt":"New brief","package":"strategist"}`))
+		req.Header.Set("Authorization", "Bearer seller-a")
+		rec := httptest.NewRecorder()
+		gateway.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "agent_purchases_unavailable") {
+			t.Fatalf("unverified canvas mutation allowed: %d %s", rec.Code, rec.Body.String())
+		}
 	}
-	waitCanvas(t, agents, "local-runtime:seller-b", submitted.Nodes[0].ID, "completed")
+	stored, err := agents.readCanvas("local-runtime:seller-a")
+	if err != nil || len(stored.Nodes) != 1 || stored.Nodes[0].Prompt != "Private brief" {
+		t.Fatal("existing canvas history was not preserved")
+	}
+}
+
+func TestCompanyBuilderCanvasBlocksUnverifiedPurchases(t *testing.T) {
+	worker, core := testWorker(t)
+	gateway, err := newGateway(core.URL, t.TempDir(), nil, worker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		method string
+		status int
+	}{
+		{http.MethodGet, http.StatusOK},
+		{http.MethodPost, http.StatusForbidden},
+		{http.MethodPatch, http.StatusForbidden},
+		{http.MethodDelete, http.StatusForbidden},
+	} {
+		req := httptest.NewRequest(test.method, companyBuilderCanvasPath, strings.NewReader(`{"package":"strategist","prompt":"Brief"}`))
+		req.Header.Set("Authorization", "Bearer owner")
+		rec := httptest.NewRecorder()
+		gateway.ServeHTTP(rec, req)
+		if rec.Code != test.status {
+			t.Fatalf("%s: got %d: %s", test.method, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestPurchasedCanvasFiltersAndPreservesHistory(t *testing.T) {
+	worker, stripeFixture := agentBillingWorker(t)
+	agents := newCompanyAgents("", [3]string{})
+	agents.canvasRoot = t.TempDir()
+	if err := agents.writeCanvas("canvas-owner", companyCanvas{Version: 1, Nodes: []companyCanvasNode{
+		{ID: "owned", Package: companyStrategist, Prompt: "Owned brief", Status: "failed"},
+		{ID: "hidden", Package: companyPlanner, Prompt: "Hidden brief", Status: "failed"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := worker.billing.agentCheckout(context.Background(), "owner", companyStrategist); err != nil {
+		t.Fatal(err)
+	}
+	stripeFixture.mu.Lock()
+	stripeFixture.checkoutStatus, stripeFixture.paid = "complete", true
+	stripeFixture.mu.Unlock()
+	if rec := signedAgentEvent(t, worker, "checkout.session.completed", stripeFixture.orderID, false); rec.Code != 204 {
+		t.Fatalf("paid webhook: %d %s", rec.Code, rec.Body)
+	}
+	request := func(actor, method, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		agents.purchasedCanvasRoute(rec, httptest.NewRequest(method, companyRuntimeCanvasPath, strings.NewReader(body)),
+			"canvas-owner", actor, worker.billing)
+		return rec
+	}
+	rec := request("owner", http.MethodGet, "")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Owned brief") || strings.Contains(rec.Body.String(), "Hidden brief") ||
+		!strings.Contains(rec.Body.String(), `"purchasedPackages":["strategist"]`) {
+		t.Fatalf("incorrect owned canvas: %d %s", rec.Code, rec.Body)
+	}
+	if rec := request("other", http.MethodGet, ""); rec.Code != 200 || strings.Contains(rec.Body.String(), "Owned brief") {
+		t.Fatalf("cross-user history exposed: %d %s", rec.Code, rec.Body)
+	}
+	stripeFixture.mu.Lock()
+	stripeFixture.linePrice = "price_unexpected"
+	stripeFixture.mu.Unlock()
+	if rec := request("owner", http.MethodGet, ""); rec.Code != 503 || strings.Contains(rec.Body.String(), "Owned brief") {
+		t.Fatalf("verification failure exposed history: %d %s", rec.Code, rec.Body)
+	}
+	stripeFixture.mu.Lock()
+	stripeFixture.linePrice = "price_agent"
+	stripeFixture.mu.Unlock()
+	if rec := request("owner", http.MethodPatch, `{"id":"hidden","x":1,"y":1}`); rec.Code != 400 {
+		t.Fatalf("hidden node could be moved: %d %s", rec.Code, rec.Body)
+	}
+	if rec := request("owner", http.MethodPost, `{"package":"launch-planner","prompt":"New brief"}`); rec.Code != 403 {
+		t.Fatalf("unowned agent could run: %d %s", rec.Code, rec.Body)
+	}
+	if rec := request("owner", http.MethodDelete, ""); rec.Code != 200 {
+		t.Fatalf("clear visible history: %d %s", rec.Code, rec.Body)
+	}
+	stored, err := agents.readCanvas("canvas-owner")
+	if err != nil || len(stored.Nodes) != 1 || stored.Nodes[0].ID != "hidden" {
+		t.Fatalf("hidden history lost: %+v %v", stored, err)
+	}
+	stripeFixture.mu.Lock()
+	stripeFixture.refunded = true
+	stripeFixture.mu.Unlock()
+	if rec := request("owner", http.MethodGet, ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"purchasedPackages":[]`) {
+		t.Fatalf("refund still grants access: %d %s", rec.Code, rec.Body)
+	}
 }

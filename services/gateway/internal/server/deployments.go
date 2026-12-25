@@ -93,6 +93,7 @@ type deploymentWorker struct {
 	leadAlerts                               *leadAlertMailer
 	feedbackReceipts                         *feedbackReceiptMailer
 	companyAgents                            *companyAgents
+	hostedAgents                             *companyAgentHost
 	customDomains                            bool
 	domainResolver                           domainDNS
 	domainHTTPSProbe                         func(context.Context, string, string) string
@@ -234,11 +235,11 @@ func (w *deploymentWorker) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		if err := access.check("create", nil); err != nil {
 			builderAccessError(rw, err)
 		} else {
-			w.companyAgents.canvasRoute(rw, r, builderDraftOwner(access))
+			w.companyAgents.purchasedCanvasRoute(rw, r, builderDraftOwner(access), access.ActorID, w.billing)
 		}
 		return
 	}
-	if w.crmRoute(rw, r, access) || w.dynamicAdminRoute(rw, r, access) || w.customDomainRoute(rw, r, access) || w.builderDesignRoute(rw, r, access) ||
+	if w.siteAgentRoute(rw, r, access) || w.crmRoute(rw, r, access) || w.dynamicAdminRoute(rw, r, access) || w.customDomainRoute(rw, r, access) || w.builderDesignRoute(rw, r, access) ||
 		w.siteWorkerRoute(rw, r, access) || w.publishCheckRoute(rw, r, access) || w.publishHistoryRoute(rw, r, access) || w.submissionsRoute(rw, r, access) {
 		return
 	}
@@ -686,6 +687,16 @@ func (w *deploymentWorker) delete(rw http.ResponseWriter, ctx context.Context, i
 		if errors.As(err, &apiErr) {
 			jsonError(rw, apiErr.status, apiErr.code, apiErr.message)
 		}
+		return
+	}
+	agentEntries, agentErr := os.ReadDir(filepath.Join(dir, "agent-hosts"))
+	if agentErr != nil && !errors.Is(agentErr, os.ErrNotExist) {
+		log.Printf("deployment agent cleanup check failed: %v", agentErr)
+		jsonError(rw, 500, "storage_error", "Unable to verify agent cleanup; operator recovery is required.")
+		return
+	}
+	if len(agentEntries) != 0 {
+		jsonError(rw, 409, "hosted_agents_exist", "Unpublish this site's agents before deleting the deployment.")
 		return
 	}
 	if d.Status != "ready" && d.Status != "failed" && d.Status != "cleanup_failed" {

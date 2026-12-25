@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "agentId": "website-copywriter",
+  "agentVersion": "1.0.0",
+  "name": "Website Copywriter",
+  "description": "Draft a text-only landing page for review.",
+  "publishPrice": { "amount": 1200, "currency": "usd", "type": "one_time" }
+}

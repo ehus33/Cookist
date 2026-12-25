@@ -4,6 +4,7 @@
   "agentVersion": "0.1.0",
   "name": "Draft Inspector",
   "description": "Count body words and flag a missing title or body without editing or publishing the draft.",
+  "publishPrice": null,
   "examples": [
     {
       "input": { "title": "", "body": "Walk-up bike repairs near Harbor Station." },

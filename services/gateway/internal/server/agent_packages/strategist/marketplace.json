@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "agentId": "strategist",
+  "agentVersion": "1.0.0",
+  "name": "Company Strategist",
+  "description": "Identify a target customer, problem, offer, and differentiator.",
+  "publishPrice": { "amount": 1200, "currency": "usd", "type": "one_time" }
+}

@@ -7,7 +7,7 @@ import { isSession } from '../../shared/domain';
 import { deploymentCRMId, deploymentCRMPath, deploymentLaunchPath, launchDeploymentId } from '../../shared/launchRoute';
 import type { Session } from '../../shared/types';
 import { LegalFooter } from '../legal/LegalFooter';
-import { companyAgentHostingPath, companyAgentWorkspacePath } from '../builder/companyPackages';
+import { companyAgentHostingPath, companyAgentWorkspacePath, isCompanyPackage } from '../builder/companyPackages';
 import { Signup } from './Signup';
 import { Landing } from './Landing';
 
@@ -37,6 +37,15 @@ function readConfig() {
 }
 
 export function authReturnPath(state: unknown): string {
+  if (typeof state === 'string' && state.startsWith(`${companyAgentHostingPath}?`)) {
+    const params = new URLSearchParams(state.slice(companyAgentHostingPath.length + 1));
+    const agent = params.get('agent');
+    if ([...params.keys()].length === 1 && isCompanyPackage(agent)) return `${companyAgentHostingPath}?agent=${encodeURIComponent(agent)}`;
+    if ([...params.keys()].length === 2 && isCompanyPackage(agent) && params.get('checkout') === '1') {
+      return `${companyAgentHostingPath}?agent=${encodeURIComponent(agent)}&checkout=1`;
+    }
+    return '/';
+  }
   const id = launchDeploymentId(state);
   const crmId = deploymentCRMId(state);
   return id ? deploymentLaunchPath(id) : crmId ? deploymentCRMPath(crmId)
@@ -171,7 +180,10 @@ export function Authentication() {
   function signIn() {
     setSignupOpen(false);
     setError('');
-    const returnPath = authReturnPath(location.pathname);
+    const agent = new URLSearchParams(location.search).get('agent');
+    const checkout = new URLSearchParams(location.search).get('checkout') === '1';
+    const returnPath = authReturnPath(location.pathname === companyAgentHostingPath && isCompanyPackage(agent)
+      ? `${companyAgentHostingPath}?agent=${encodeURIComponent(agent)}${checkout ? '&checkout=1' : ''}` : location.pathname);
     const request = returnPath !== '/' ? manager?.signinRedirect({ state: returnPath }) : manager?.signinRedirect();
     void request?.catch(cause => setError(errorMessage(cause)));
   }

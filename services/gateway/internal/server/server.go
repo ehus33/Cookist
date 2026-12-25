@@ -26,6 +26,21 @@ func jsonError(w http.ResponseWriter, status int, code, message string) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": code, "message": message}})
 }
 
+func validDeploymentPublicOrigin(origin, host, stripeMode, billingEnabled string) bool {
+	if validFormOrigin(origin) {
+		return true
+	}
+	if stripeMode != "test" || billingEnabled != "true" || !validLocalWaitlistOrigin(origin, host) {
+		return false
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(u.Hostname())
+	return ip != nil && ip.IsLoopback()
+}
+
 func proxyFor(raw string) (*httputil.ReverseProxy, *url.URL, error) {
 	target, err := url.Parse(raw)
 	if err != nil || target.Host == "" || (target.Scheme != "http" && target.Scheme != "https") || target.User != nil {
@@ -163,6 +178,10 @@ func newGatewayWithLocalFeatures(coreURL, webDist string, origins []string, depl
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
+			if r.URL.Path == "/api/company-agents/catalog" {
+				companyAgentCatalog(w, r)
+				return
+			}
 			if r.URL.Path == "/api/money/account" {
 				moneyAccounts.route(w, r)
 				return
@@ -176,7 +195,11 @@ func newGatewayWithLocalFeatures(coreURL, webDist string, origins []string, depl
 				return
 			}
 			if r.URL.Path == companyRuntimeCanvasPath {
-				agents.localCanvasRoute(w, r, moneyAccounts)
+				var billing *stripeBilling
+				if deployments != nil {
+					billing = deployments.billing
+				}
+				agents.localCanvasRoute(w, r, moneyAccounts, billing)
 				return
 			}
 			if r.URL.Path == workspaceFeedbackPath && deployments == nil {
@@ -248,7 +271,8 @@ func requireCognito(next http.Handler, coreURL string) (http.Handler, error) {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		clean := path.Clean("/" + r.URL.Path)
 		if !(clean == "/api" || strings.HasPrefix(clean, "/api/")) || r.Method == http.MethodOptions ||
-			(r.URL.Path == "/api/billing/webhook" && r.Method == http.MethodPost) {
+			(r.URL.Path == "/api/billing/webhook" && r.Method == http.MethodPost) ||
+			(r.URL.Path == "/api/company-agents/catalog" && r.Method == http.MethodGet) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -316,8 +340,9 @@ func Run() {
 		deployments.accessFile = os.Getenv("COOKIST_DEPLOYMENT_ACCESS_FILE")
 		deployments.localAccess = localAccess
 		deployments.publicOrigin = os.Getenv("COOKIST_PUBLIC_ORIGIN")
-		if deployments.publicOrigin != "" && !validFormOrigin(deployments.publicOrigin) {
-			log.Fatal("COOKIST_PUBLIC_ORIGIN must be an HTTPS origin without a path for lead forms")
+		if deployments.publicOrigin != "" && !validDeploymentPublicOrigin(deployments.publicOrigin, host,
+			env("COOKIST_STRIPE_MODE", "test"), env("COOKIST_BILLING_ENABLED", "false")) {
+			log.Fatal("COOKIST_PUBLIC_ORIGIN must be an HTTPS origin without a path, or a loopback HTTP origin for local Stripe test billing")
 		}
 		deployments.previewOrigin = os.Getenv("COOKIST_DRAFT_PREVIEW_ORIGIN")
 		if deployments.previewOrigin != "" && draftReviewOrigin(deployments.previewOrigin) == "" {
@@ -437,6 +462,25 @@ func Run() {
 		}
 	default:
 		log.Fatal("COOKIST_BILLING_ENABLED must be true or false")
+	}
+	if prices := strings.TrimSpace(os.Getenv("COOKIST_AGENT_PRICES")); prices != "" {
+		if deployments == nil || deployments.billing == nil || localAccess {
+			log.Fatal("agent purchases require hosted Stripe billing")
+		}
+		if err := deployments.billing.configureAgentPrices(prices); err != nil {
+			log.Fatalf("agent purchase configuration: %v", err)
+		}
+	}
+	agentRole := strings.TrimSpace(os.Getenv("COOKIST_AGENT_LAMBDA_ROLE_ARN"))
+	agentModel := strings.TrimSpace(os.Getenv("COOKIST_AGENT_BEDROCK_MODEL_ID"))
+	if agentRole != "" || agentModel != "" {
+		if deployments == nil || deployments.billing == nil || localAccess {
+			log.Fatal("agent hosting requires hosted Stripe billing")
+		}
+		deployments.hostedAgents, err = newCompanyAgentHost(deployments.account, agentRole, agentModel)
+		if err != nil {
+			log.Fatalf("agent hosting configuration: %v", err)
+		}
 	}
 	switch env("COOKIST_SELF_SERVICE_BILLING", "false") {
 	case "false":

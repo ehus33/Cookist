@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "agentId": "launch-planner",
+  "agentVersion": "1.0.0",
+  "name": "Launch Planner",
+  "description": "Plan demand validation, outreach, and measurable launch steps.",
+  "publishPrice": { "amount": 1200, "currency": "usd", "type": "one_time" }
+}
