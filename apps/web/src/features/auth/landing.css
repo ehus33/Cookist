@@ -59,10 +59,6 @@
 .landing-actions .landing-secondary { background: #fff; border-color: var(--landing-rule); color: var(--landing-ink); }
 .landing-actions .landing-secondary:hover { border-color: var(--landing-accent); color: var(--landing-accent); }
 .landing-orbit { position: relative; align-self: stretch; min-height: 280px; overflow: clip; isolation: isolate; }
-.landing-character-canvas { position: absolute; inset: 0; z-index: 31; width: 100%; height: 100%; pointer-events: none; }
-.landing-orbit[data-graphics="ready"] .landing-character img { visibility: hidden; }
-.landing-orbit[data-graphics="ready"] .landing-orbit-ring { visibility: hidden; }
-.landing-graphics-note { position: absolute; z-index: 32; bottom: 0; left: 0; margin: 0; color: var(--landing-muted); font-size: .75rem; pointer-events: none; }
 .landing-orbit-ring { position: absolute; z-index: -1; top: 54%; left: 50%; width: 94%; height: 48%; border: 1px solid var(--landing-rule); border-radius: 50%; transform: translate(-50%, -10%) rotate(-7deg); }
 .landing-orbit-ring--inner { width: 76%; height: 35%; top: 61%; transform: translate(-50%, -10%) rotate(9deg); }
 .landing-character {
@@ -172,8 +168,6 @@
   .landing-brand strong { font-size: 1.125rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .landing-character-canvas, .landing-graphics-note { display: none; }
-  .landing-orbit[data-graphics] .landing-character img { visibility: visible; }
   .landing-connections { --integration-scatter: 0 !important; }
   .landing-header { position: relative; }
   .landing-journey, .landing-connections { height: auto; }
