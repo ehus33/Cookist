@@ -38,7 +38,9 @@ identity service. The Android and iOS applications are launch/countdown shells
 that open the web workspace; they are not native deployment managers. The
 hosted site is publicly reachable as a prelaunch experience. Workspace access
 is authenticated, while the landing page and waitlist are public. The hosted
-deployment configuration is operator-controlled and capped at four sites.
+deployment configuration is operator-controlled; deployment-count behavior
+follows the running gateway revision. The current source has no shared site-count
+cap, while tenant quotas remain configurable.
 Managed deployment, per-site billing, custom domains, email, and other optional
 capabilities depend on configuration and are not universally enabled.
 

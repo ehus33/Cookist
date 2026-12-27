@@ -447,7 +447,7 @@ func TestDeploymentRunsTerraformProcess(t *testing.T) {
 	waitCleanup(t, w, d.ID)
 }
 
-func TestDeploymentCleanupFreesCappedSlot(t *testing.T) {
+func TestDeploymentCleanupAfterMoreThanFourSites(t *testing.T) {
 	t.Setenv("COOKIST_TEST_TERRAFORM_HELPER", "1")
 	w, _ := testWorker(t)
 	d := cleanupFixture(t, w, "ready")
@@ -462,31 +462,36 @@ func TestDeploymentCleanupFreesCappedSlot(t *testing.T) {
 		}
 	}
 	body := `{"name":"Replacement","region":"us-west-2","template":"blank"}`
-	if rec := requestDeployment(w, "POST", "Bearer owner", body); rec.Code != 429 {
-		t.Fatalf("four reserved slots did not enforce the cap: %d", rec.Code)
+	rec := requestDeployment(w, "POST", "Bearer owner", body)
+	if rec.Code != 202 {
+		t.Fatalf("fifth deployment returned %d: %s", rec.Code, rec.Body)
+	}
+	var first deployment
+	if err := json.Unmarshal(rec.Body.Bytes(), &first); err != nil {
+		t.Fatal(err)
+	}
+	w.jobs.Wait()
+	storedFirst, err := readDeployment(filepath.Join(w.root, first.ID), first.ID)
+	if err != nil || storedFirst.Status != "ready" {
+		t.Fatalf("fifth deployment did not complete: %+v, %v", storedFirst, err)
 	}
 	if rec := deleteDeploymentRequest(w, d.ID, "Bearer owner"); rec.Code != 202 {
 		t.Fatalf("cleanup returned %d: %s", rec.Code, rec.Body)
 	}
 	waitCleanup(t, w, d.ID)
-	rec := requestDeployment(w, "POST", "Bearer owner", body)
+	rec = requestDeployment(w, "POST", "Bearer owner", body)
 	if rec.Code != 202 {
-		t.Fatalf("cleanup did not free a slot: %d: %s", rec.Code, rec.Body)
+		t.Fatalf("deployment after cleanup returned %d: %s", rec.Code, rec.Body)
 	}
 	var replacement deployment
 	if err := json.Unmarshal(rec.Body.Bytes(), &replacement); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		result, err := readDeployment(filepath.Join(w.root, replacement.ID), replacement.ID)
-		_, operationErr := os.Stat(filepath.Join(w.root, ".operation.lock"))
-		if err == nil && result.Status == "ready" && errors.Is(operationErr, os.ErrNotExist) {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
+	w.jobs.Wait()
+	stored, err := readDeployment(filepath.Join(w.root, replacement.ID), replacement.ID)
+	if err != nil || stored.Status != "ready" {
+		t.Fatalf("deployment after cleanup did not complete: %+v, %v", stored, err)
 	}
-	t.Fatal("replacement deployment never completed")
 }
 
 func TestFailedDeploymentAndStaleLock(t *testing.T) {
@@ -508,49 +513,46 @@ func TestFailedDeploymentAndStaleLock(t *testing.T) {
 	}
 }
 
-func TestDeploymentLimitCountsAllReservedSlots(t *testing.T) {
-	for _, status := range []string{"ready", "running", "failed", "pending", "invalid_metadata"} {
-		t.Run(status, func(t *testing.T) {
-			w, core := testWorker(t)
-			for i := 1; i <= 4; i++ {
-				id := fmt.Sprintf("%032x", i)
-				name := id
-				if status == "pending" {
-					name = "." + id + ".pending"
-				}
-				dir := filepath.Join(w.root, name)
-				if err := os.Mkdir(dir, 0700); err != nil {
-					t.Fatal(err)
-				}
-				if status != "pending" && status != "invalid_metadata" {
-					if err := saveDeployment(dir, deployment{ID: id, Status: status}); err != nil {
-						t.Fatal(err)
-					}
-				}
-			}
-			restarted, err := newDeploymentWorker(core.URL, "other", w.root, w.terraform, w.account)
-			if err != nil {
+func TestDeploymentOwnerCanCreateBeyondFormerGlobalLimit(t *testing.T) {
+	w, _ := testWorker(t)
+	for i, status := range []string{"ready", "running", "failed", "pending", "invalid_metadata"} {
+		id := fmt.Sprintf("%032x", i+1)
+		name := id
+		if status == "pending" {
+			name = "." + id + ".pending"
+		}
+		dir := filepath.Join(w.root, name)
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if status != "pending" && status != "invalid_metadata" {
+			if err := saveDeployment(dir, deployment{ID: id, Status: status}); err != nil {
 				t.Fatal(err)
 			}
-			restarted.awsIdentity = w.awsIdentity
-			restarted.execute = func(context.Context, string, io.Writer, ...string) ([]byte, error) {
-				t.Error("a capped request must not run Terraform")
-				return nil, errors.New("unexpected execution")
-			}
-			for i := 0; i < 2; i++ {
-				rec := requestDeployment(restarted, "POST", "Bearer other", `{"name":"Fifth","region":"us-west-2","template":"blank"}`)
-				if rec.Code != 429 || !strings.Contains(rec.Body.String(), `"code":"deployment_limit"`) {
-					t.Fatalf("fifth deployment returned %d: %s", rec.Code, rec.Body)
-				}
-				if _, err := os.Stat(filepath.Join(w.root, ".worker.lock")); !errors.Is(err, os.ErrNotExist) {
-					t.Fatalf("quota rejection left the worker locked: %v", err)
-				}
-			}
-		})
+		}
+	}
+	w.execute = func(_ context.Context, _ string, _ io.Writer, args ...string) ([]byte, error) {
+		if args[0] == "output" {
+			return []byte("https://example.cloudfront.net"), nil
+		}
+		return nil, nil
+	}
+	rec := requestDeployment(w, "POST", "Bearer owner", `{"name":"Sixth","region":"us-west-2","template":"blank"}`)
+	if rec.Code != 202 {
+		t.Fatalf("deployment beyond the former global cap returned %d: %s", rec.Code, rec.Body)
+	}
+	var created deployment
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	w.jobs.Wait()
+	stored, err := readDeployment(filepath.Join(w.root, created.ID), created.ID)
+	if err != nil || stored.Status != "ready" {
+		t.Fatalf("deployment beyond the former cap did not complete: %+v, %v", stored, err)
 	}
 }
 
-func TestDeploymentLimitSerializesFourthSlotAcrossWorkers(t *testing.T) {
+func TestDeploymentCreationSerializesAcrossWorkersWithoutGlobalLimit(t *testing.T) {
 	w, core := testWorker(t)
 	for i, status := range []string{"ready", "failed", "running"} {
 		id := fmt.Sprintf("%032x", i+1)
@@ -568,7 +570,12 @@ func TestDeploymentLimitSerializesFourthSlotAcrossWorkers(t *testing.T) {
 	}
 	other.awsIdentity = w.awsIdentity
 	release := make(chan struct{})
-	defer close(release)
+	released := false
+	defer func() {
+		if !released {
+			close(release)
+		}
+	}()
 	execute := func(_ context.Context, _ string, _ io.Writer, args ...string) ([]byte, error) {
 		if args[0] == "apply" {
 			<-release
@@ -595,7 +602,8 @@ func TestDeploymentLimitSerializesFourthSlotAcrossWorkers(t *testing.T) {
 	if err := json.Unmarshal(accepted.Body.Bytes(), &d); err != nil {
 		t.Fatal(err)
 	}
-	release <- struct{}{}
+	close(release)
+	released = true
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		_, err := os.Stat(filepath.Join(w.root, ".worker.lock"))
@@ -618,18 +626,24 @@ func TestDeploymentLimitSerializesFourthSlotAcrossWorkers(t *testing.T) {
 	if err := json.Unmarshal(data, &d); err != nil || d.Status != "ready" {
 		t.Fatalf("fourth deployment did not finish: %s, %v", data, err)
 	}
-	for _, test := range []struct {
-		worker *deploymentWorker
-		auth   string
-	}{{w, "Bearer owner"}, {other, "Bearer other"}} {
-		rec := requestDeployment(test.worker, "POST", test.auth, body)
-		if rec.Code != 429 {
-			t.Fatalf("fifth deployment returned %d: %s", rec.Code, rec.Body)
+	for i := 0; i < 2; i++ {
+		rec := requestDeployment(w, "POST", "Bearer owner", body)
+		if rec.Code != 202 {
+			t.Fatalf("deployment beyond the former cap returned %d: %s", rec.Code, rec.Body)
+		}
+		var created deployment
+		if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+			t.Fatal(err)
+		}
+		w.jobs.Wait()
+		stored, err := readDeployment(filepath.Join(w.root, created.ID), created.ID)
+		if err != nil || stored.Status != "ready" {
+			t.Fatalf("additional deployment did not complete: %+v, %v", stored, err)
 		}
 	}
 	entries, err := os.ReadDir(w.root)
-	if err != nil || len(entries) != 4 {
-		t.Fatalf("expected exactly four deployment directories, got %d: %v", len(entries), err)
+	if err != nil || len(entries) != 6 {
+		t.Fatalf("expected six deployment directories, got %d: %v", len(entries), err)
 	}
 }
 

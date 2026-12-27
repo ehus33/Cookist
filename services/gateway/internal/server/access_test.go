@@ -278,6 +278,7 @@ func TestInvalidAccessPolicyFailsClosed(t *testing.T) {
 		`{"version":1,"members":{},"tenants":{"alpha":{"subscriptionStatus":"active","deploymentLimit":1}}}`,
 		`{"version":1,"members":{"x":{"tenantId":"unknown","role":"viewer"}},"tenants":{}}`,
 		`{"version":1,"members":{},"tenants":{"owner":{"subscriptionStatus":"inactive","deploymentLimit":1}}}`,
+		`{"version":1,"members":{},"tenants":{"alpha":{"subscriptionStatus":"inactive","deploymentLimit":0}}}`,
 	} {
 		if err := os.WriteFile(w.accessFile, []byte(data), 0600); err != nil {
 			t.Fatal(err)
@@ -295,6 +296,21 @@ func TestInvalidAccessPolicyFailsClosed(t *testing.T) {
 	w.accessFile = ""
 	if rec := requestDeployment(w, "GET", "Bearer deployer", ""); rec.Code != 403 {
 		t.Fatalf("empty policy allowed a non-owner: %d", rec.Code)
+	}
+}
+
+func TestAccessPolicyAllowsTenantQuotaAboveFormerGlobalLimit(t *testing.T) {
+	w := policyWorker(t)
+	data := `{"version":1,"members":{},"tenants":{"alpha":{"subscriptionStatus":"inactive","deploymentLimit":5}}}`
+	if err := os.WriteFile(w.accessFile, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	policy, err := loadAccessPolicy(w.accessFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if policy.Tenants["alpha"].DeploymentLimit != 5 {
+		t.Fatalf("tenant quota was not preserved: %+v", policy.Tenants["alpha"])
 	}
 }
 

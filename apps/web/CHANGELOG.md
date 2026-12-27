@@ -9,6 +9,7 @@
 - Offer verified agent purchases and on-demand AWS site-agent hosting.
 - Keep the agent canvas empty until purchased-agent ownership can be verified.
 - Show manifest-defined publication prices and link agents to site hosting.
+- Remove the shared four-site deployment cap while retaining configured tenant quotas.
 
 ## 1.28.0
 
