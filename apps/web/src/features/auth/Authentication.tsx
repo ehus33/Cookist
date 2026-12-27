@@ -11,13 +11,15 @@ import { companyAgentHostingPath, companyAgentWorkspacePath, isCompanyPackage } 
 import { Signup } from './Signup';
 import { Landing } from './Landing';
 
-type Settings = { issuer: string; clientId: string; domain: string };
+type Settings = { issuer: string; clientId: string; domain: string; amazon: boolean; entraProvider: string };
 let callback: Promise<User> | undefined;
 
 function settings(): Settings | null {
-  const { VITE_AUTH_MODE, VITE_COGNITO_ISSUER, VITE_COGNITO_CLIENT_ID, VITE_COGNITO_DOMAIN } = import.meta.env;
+  const { VITE_AUTH_MODE, VITE_COGNITO_ISSUER, VITE_COGNITO_CLIENT_ID, VITE_COGNITO_DOMAIN,
+    VITE_COGNITO_AMAZON_ENABLED, VITE_COGNITO_ENTRA_PROVIDER } = import.meta.env;
   if (!VITE_AUTH_MODE || VITE_AUTH_MODE === 'demo') {
-    if (VITE_COGNITO_ISSUER || VITE_COGNITO_CLIENT_ID || VITE_COGNITO_DOMAIN) {
+    if (VITE_COGNITO_ISSUER || VITE_COGNITO_CLIENT_ID || VITE_COGNITO_DOMAIN
+      || VITE_COGNITO_AMAZON_ENABLED === 'true' || VITE_COGNITO_ENTRA_PROVIDER) {
       throw new Error('Cognito configuration requires VITE_AUTH_MODE=cognito.');
     }
     return null;
@@ -25,10 +27,13 @@ function settings(): Settings | null {
   if (VITE_AUTH_MODE !== 'cognito'
     || !/^https:\/\/cognito-idp\.[a-z0-9-]+\.amazonaws\.com\/[a-z0-9-]+_[A-Za-z0-9]+$/.test(VITE_COGNITO_ISSUER ?? '')
     || !/^[A-Za-z0-9]+$/.test(VITE_COGNITO_CLIENT_ID ?? '')
-    || !/^https:\/\/[a-z0-9-]+\.auth\.[a-z0-9-]+\.amazoncognito\.com$/.test(VITE_COGNITO_DOMAIN ?? '')) {
+    || !/^https:\/\/[a-z0-9-]+\.auth\.[a-z0-9-]+\.amazoncognito\.com$/.test(VITE_COGNITO_DOMAIN ?? '')
+    || !['', 'true', 'false'].includes(VITE_COGNITO_AMAZON_ENABLED ?? '')
+    || (VITE_COGNITO_ENTRA_PROVIDER && !/^[A-Za-z0-9._-]{1,32}$/.test(VITE_COGNITO_ENTRA_PROVIDER))) {
     throw new Error('Invalid Cognito configuration. Contact the administrator.');
   }
-  return { issuer: VITE_COGNITO_ISSUER, clientId: VITE_COGNITO_CLIENT_ID, domain: VITE_COGNITO_DOMAIN };
+  return { issuer: VITE_COGNITO_ISSUER, clientId: VITE_COGNITO_CLIENT_ID, domain: VITE_COGNITO_DOMAIN,
+    amazon: VITE_COGNITO_AMAZON_ENABLED === 'true', entraProvider: VITE_COGNITO_ENTRA_PROVIDER ?? '' };
 }
 
 function readConfig() {
@@ -113,7 +118,9 @@ export function Authentication() {
   const [loading, setLoading] = useState(!!manager);
   const [error, setError] = useState(config.error);
   const [signupOpen, setSignupOpen] = useState(false);
+  const signInDialog = useRef<HTMLDialogElement>(null);
   const signupEnabled = isSignupEnabled();
+  const entraProvider = config.value?.entraProvider ?? '';
   const [startup] = useState(() => manager && (location.pathname === '/auth/callback'
     ? (callback ??= manager.signinRedirectCallback().then(user => {
       history.replaceState(null, '', authReturnPath(user.state));
@@ -177,23 +184,48 @@ export function Authentication() {
     } catch (cause) { setError(`Could not sign out: ${errorMessage(cause)}`); }
   }
 
-  function signIn() {
+  function startSignIn(provider?: string) {
     setSignupOpen(false);
     setError('');
     const agent = new URLSearchParams(location.search).get('agent');
     const checkout = new URLSearchParams(location.search).get('checkout') === '1';
     const returnPath = authReturnPath(location.pathname === companyAgentHostingPath && isCompanyPackage(agent)
       ? `${companyAgentHostingPath}?agent=${encodeURIComponent(agent)}${checkout ? '&checkout=1' : ''}` : location.pathname);
-    const request = returnPath !== '/' ? manager?.signinRedirect({ state: returnPath }) : manager?.signinRedirect();
+    const request = provider
+      ? manager?.signinRedirect({ ...(returnPath !== '/' ? { state: returnPath } : {}), extraQueryParams: { identity_provider: provider } })
+      : returnPath !== '/' ? manager?.signinRedirect({ state: returnPath }) : manager?.signinRedirect();
     void request?.catch(cause => setError(errorMessage(cause)));
+  }
+
+  function signIn() {
+    if ((config.value?.amazon || config.value?.entraProvider) && signInDialog.current) {
+      signInDialog.current.showModal();
+    } else {
+      startSignIn();
+    }
   }
 
   if (config.error) return <main className="auth-page"><h1>Roolinx unavailable</h1><p role="alert">{config.error}</p></main>;
   if (!manager) return <App />;
   if (loading) return <main className="auth-page"><p role="status">Checking your account...</p></main>;
   if (!session && signupEnabled && signupOpen && config.value) {
-    return <Signup issuer={config.value.issuer} clientId={config.value.clientId} onSignIn={signIn} onBack={() => setSignupOpen(false)} />;
+    return <Signup issuer={config.value.issuer} clientId={config.value.clientId} onSignIn={() => startSignIn()} onBack={() => setSignupOpen(false)} />;
   }
-  if (!session) return <Landing error={error} onSignIn={signIn} onSignUp={signupEnabled ? () => setSignupOpen(true) : undefined} />;
+  if (!session) return <>
+    <Landing error={error} onSignIn={signIn} onSignUp={signupEnabled ? () => setSignupOpen(true) : undefined} />
+    {(config.value?.amazon || config.value?.entraProvider) && <dialog ref={signInDialog} className="federated-signin"
+      aria-labelledby="federated-signin-title">
+      <button type="button" className="federated-signin-close" onClick={() => signInDialog.current?.close()}>Close</button>
+      <h2 id="federated-signin-title">Welcome</h2>
+      <p>Sign in to continue to Roolinx.</p>
+      {config.value.amazon && <button type="button" onClick={() => { signInDialog.current?.close(); startSignIn('LoginWithAmazon'); }}>
+        Continue with Amazon
+      </button>}
+      {entraProvider && <button type="button" onClick={() => { signInDialog.current?.close(); startSignIn(entraProvider); }}>
+        Continue with Microsoft Entra
+      </button>}
+      <button type="button" onClick={() => { signInDialog.current?.close(); startSignIn(); }}>Other sign-in options</button>
+    </dialog>}
+  </>;
   return <App authenticatedSession={session} onSignOut={() => void signOut()} authError={error} />;
 }

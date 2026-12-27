@@ -255,6 +255,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .legal-dialog header h2 { margin: 0; font-size: 1.25rem; }
 .legal-dialog header button { padding: 6px 12px; border: 0; border-radius: 6px; background: #ebede7; color: inherit; }
 .legal-document { padding: 0 20px 12px; overflow: auto; overscroll-behavior: contain; line-height: 1.55; }
+.legal-page {
+  width: min(760px, calc(100% - 40px)); margin: 48px auto; color: var(--public-ink);
+}
+.legal-page h1 { margin-bottom: 24px; }
+.legal-page .legal-document { max-height: none; padding: 0; overflow: visible; }
 .workspace button { padding: 10px 16px; border: 1px solid var(--public-rule); border-radius: 6px; color: var(--public-ink); background: #fff; }
 .workspace button:where(:not(:disabled):hover) { border-color: var(--public-accent); }
 .primary, .workspace button.primary { padding: 10px 16px; border: 1px solid var(--public-accent); border-radius: 6px; color: #fff; background: var(--public-accent); }

@@ -212,6 +212,29 @@ systemd socket on port 8081, which forwards to the loopback-bound gateway.
 Keep that port restricted to the load balancer security group. The SSM tunnel
 below remains available for operators.
 
+The separate [workspace identity template](deploy/staging/identity.yaml) creates
+an admin-invited Cognito user pool and public OAuth client for app sign-in, with
+required authenticator MFA. It does not replace the ALB gate, configure Amazon or
+Microsoft Entra federation, create workspace users, or grant AWS permissions.
+The pool is retained if its CloudFormation stack is deleted. Cognito usage can
+incur charges. Deploy it only in the intended staging account:
+
+```powershell
+aws cloudformation deploy --profile <staging-profile> --region us-west-2 --stack-name cookist-staging-workspace-identity --template-file deploy\staging\identity.yaml
+aws cloudformation describe-stacks --profile <staging-profile> --region us-west-2 --stack-name cookist-staging-workspace-identity --query "Stacks[0].Outputs"
+```
+
+The staging deployment currently continues to use demo authentication; the
+workspace pool is not wired into staging automatically.
+
+For a separate staging AWS account, [budget.yaml](deploy/staging/budget.yaml)
+defines a monthly cost budget (default $25 USD) with email alerts for actual
+spend over 80% and forecast spend over 100%. Deploy it using credentials for
+the staging account and supply an authorized alert email and, if needed, a
+different threshold. It monitors the account where it is deployed, so verify
+the AWS account before deployment. Alerts can be delayed and do not stop
+resources or cap charges.
+
 #### Welcome preview and staging sign-out
 
 Open [the welcome preview](https://staging.trymachi.com/welcome) to see the
@@ -842,9 +865,11 @@ To enable purchases and AWS hosting, an operator must:
    worker's existing IAM role. Set `COOKIST_AGENT_LAMBDA_ROLE_ARN` to its
    `runtime_role_arn` output and `COOKIST_AGENT_BEDROCK_MODEL_ID` to an enabled,
    Converse-compatible Bedrock model or inference profile ID. The worker must
-   retain its existing deployment permissions. Model and region availability,
-   any additional inference-profile model permissions, and Bedrock access are
-   the operator's responsibility. The module is not applied automatically.
+   retain its existing deployment permissions. Compose passes both settings to
+   the gateway; leaving them empty keeps agent hosting disabled. Model and region
+   availability, any additional inference-profile model permissions, and
+   Bedrock access are the operator's responsibility. The module is not applied
+   automatically.
 3. Keep the gateway's deployment and billing volumes persistent and backed up:
    they contain purchase/order records, site associations, and pending operations.
    Keep Stripe secrets in a secret manager, not in source control. Configure
@@ -1477,7 +1502,11 @@ run `aws sso login --profile <your SSO profile>` on the worker machine using
 the source profile, then use **Recheck AWS access**. The worker rechecks its AWS
 identity and account before initial publish, builder updates and restores, and
 cleanup (including retries). This check verifies identity, not every Terraform
-permission. It does not block drafts or viewing deployment history. This is only
+permission. To require a particular assumed role as well, set
+`COOKIST_AWS_WORKER_ROLE_NAME` to its exact IAM role name; a mismatched account
+or role fails the check. This preflight is not an IAM permission boundary, and
+the gateway and Terraform must use the same credential configuration. It does
+not block drafts or viewing deployment history. This is only
 for a trusted developer's local
 machine: the same OS account still owns the source SSO profile. A hosted worker
 must instead use a dedicated credential-bearing identity without access to an
@@ -1599,6 +1628,8 @@ reflect actual data flows, retention, deletion, and billing practices. Confirm b
 clearance for Roolinx and Machi in the intended markets. Publish stable public URLs for both
 notices and configure them in the
 [Cognito managed-login signup page](https://docs.aws.amazon.com/cognito-user-identity-pools/latest/APIReference/API_CreateTerms.html).
+The stable application routes are `https://trymachi.com/privacy` and
+`https://trymachi.com/terms`.
 Configure and verify any required acknowledgement and acceptance records separately;
 a link to a notice does not record acceptance.
 
@@ -1699,6 +1730,16 @@ configuration, not secrets. Compose derives the web build's mode and issuer
 from the core settings; rebuild the gateway image after changes. Use HTTPS
 or localhost.
 
+To offer provider choices on the sign-in screen, configure and authorize the
+providers in the workspace Cognito pool and app client first. Set
+`VITE_COGNITO_AMAZON_ENABLED=true` for Login with Amazon and set
+`VITE_COGNITO_ENTRA_PROVIDER` to the exact Cognito identity-provider name for
+Microsoft Entra (letters, digits, dot, underscore or hyphen). Both default to
+off. Rebuild the web app after changing them. The buttons redirect through
+Cognito; they do not grant AWS IAM permissions or configure the providers.
+Verify that federated sign-up satisfies the age and account controls below before
+enabling it. The separate staging ALB sign-in gate remains in place.
+
 Vite proxies API requests to the loopback gateway on port `8080` by default.
 To use a separate local gateway, set `VITE_DEV_GATEWAY_PORT` to its port in
 `apps/web/.env.local` and restart Vite. If Cognito returns to the app but sign-in
@@ -1775,6 +1816,10 @@ verified access tokens may remain valid until expiry. Protect against XSS and us
 short access-token lifetimes.
 
 ## Validation
+
+Run `yarn production-readiness` for the local release gate. It checks frontend tests and
+build, Go tests and vet, the Compose smoke stack, observability Terraform tests, and
+the configured candidate/rollback variables.
 
 Run `npx fallow@3.59.1` from the repository root for the JavaScript/TypeScript
 audit. The Fallow configuration declares the externally invoked Cognito trigger,

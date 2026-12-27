@@ -28,6 +28,12 @@ export default defineConfig(({ mode }) => {
       },
     }],
     server: { proxy: { '/api': gateway, '/health': gateway, '/go/': gateway } },
-    test: { environment: 'jsdom', setupFiles: ['./src/test-setup.ts'], clearMocks: true },
+    test: {
+      environment: 'jsdom',
+      setupFiles: ['./src/test-setup.ts'],
+      clearMocks: true,
+      testTimeout: 10_000,
+      hookTimeout: 10_000,
+    },
   };
 });

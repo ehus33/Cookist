@@ -79,6 +79,7 @@ const maxTestDeployments = 4
 
 type deploymentWorker struct {
 	coreURL, owner, root, terraform, account string
+	awsRoleName                              string
 	accessFile                               string
 	localAccess                              bool
 	selfServiceBilling                       bool
@@ -102,7 +103,7 @@ type deploymentWorker struct {
 	mu                                       sync.Mutex
 	jobs                                     sync.WaitGroup
 	execute                                  func(context.Context, string, io.Writer, ...string) ([]byte, error)
-	awsAccount                               func(context.Context, string) (string, error)
+	awsIdentity                              func(context.Context, string) (awsWorkerIdentity, error)
 }
 
 var regionPattern = regexp.MustCompile(`^[a-z]{2}(?:-[a-z]+)+-[0-9]+$`)
@@ -131,7 +132,7 @@ func newDeploymentWorker(coreURL, owner, root, terraform, account string) (*depl
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, errors.New("Terraform executable is unavailable")
 	}
-	w := &deploymentWorker{coreURL: coreURL, owner: owner, root: root, terraform: terraform, account: account, awsAccount: awsWorkerAccount,
+	w := &deploymentWorker{coreURL: coreURL, owner: owner, root: root, terraform: terraform, account: account, awsIdentity: awsWorkerIdentityFromSTS,
 		client: &http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	w.execute = func(ctx context.Context, dir string, logFile io.Writer, args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, w.terraform, args...)

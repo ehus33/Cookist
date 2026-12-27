@@ -150,6 +150,40 @@ describe('Cognito authentication', () => {
     expect(screen.queryByText('Workspace')).not.toBeInTheDocument();
   });
 
+  it('lets users select a configured provider while preserving agent checkout intent', async () => {
+    vi.stubEnv('VITE_COGNITO_AMAZON_ENABLED', 'true');
+    vi.stubEnv('VITE_COGNITO_ENTRA_PROVIDER', 'MicrosoftEntra');
+    window.history.replaceState(null, '', '/agents/hosting?agent=strategist&checkout=1');
+    const { container } = render(<Authentication />);
+    await screen.findByRole('button', { name: 'Sign in or sign up' });
+    const dialog = container.querySelector<HTMLDialogElement>('.federated-signin')!;
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in or sign up' }));
+    expect(screen.getByRole('dialog', { name: 'Welcome' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with Amazon' }));
+    expect(mocks.signinRedirect).toHaveBeenLastCalledWith({
+      state: '/agents/hosting?agent=strategist&checkout=1',
+      extraQueryParams: { identity_provider: 'LoginWithAmazon' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with Microsoft Entra' }));
+    expect(mocks.signinRedirect).toHaveBeenLastCalledWith({
+      state: '/agents/hosting?agent=strategist&checkout=1',
+      extraQueryParams: { identity_provider: 'MicrosoftEntra' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Other sign-in options' }));
+    expect(mocks.signinRedirect).toHaveBeenLastCalledWith({ state: '/agents/hosting?agent=strategist&checkout=1' });
+  });
+
+  it('rejects invalid federated provider configuration', () => {
+    vi.stubEnv('VITE_COGNITO_ENTRA_PROVIDER', 'invalid provider');
+    render(<Authentication />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Invalid Cognito configuration');
+    expect(mocks.signinRedirect).not.toHaveBeenCalled();
+  });
+
   it('carries the private launch page path through sign-in', async () => {
     const path = `/deployments/${'a'.repeat(32)}/launch`;
     window.history.replaceState(null, '', path);
