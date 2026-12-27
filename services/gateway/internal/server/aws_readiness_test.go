@@ -40,9 +40,9 @@ func TestAWSReadinessProtectsWorkerDetailsAndVerifiesAccount(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			probes = 0
-			w.awsAccount = func(context.Context, string) (string, error) {
+			w.awsIdentity = func(context.Context, string) (awsWorkerIdentity, error) {
 				probes++
-				return test.account, test.err
+				return awsWorkerIdentity{account: test.account}, test.err
 			}
 			rec := check(test.auth)
 			if rec.Code != test.code || probes != test.probes {
@@ -69,8 +69,9 @@ func TestUnavailableAWSDoesNotStartPublishOrCleanup(t *testing.T) {
 	if err := os.WriteFile(lock, []byte(d.ID), 0600); err != nil {
 		t.Fatal(err)
 	}
-	w.awsAccount = func(context.Context, string) (string, error) {
-		return "", &smithy.GenericAPIError{Code: "InvalidGrantException"}
+
+	w.awsIdentity = func(context.Context, string) (awsWorkerIdentity, error) {
+		return awsWorkerIdentity{}, &smithy.GenericAPIError{Code: "InvalidGrantException"}
 	}
 	commands := make(chan struct{}, 2)
 	w.execute = func(context.Context, string, io.Writer, ...string) ([]byte, error) {
@@ -96,5 +97,51 @@ func TestUnavailableAWSDoesNotStartPublishOrCleanup(t *testing.T) {
 	}
 	if len(commands) != 0 {
 		t.Fatal("preflight failure invoked Terraform")
+	}
+}
+
+func TestAWSReadinessRequiresConfiguredAssumedRole(t *testing.T) {
+	w, _ := testWorker(t)
+	w.awsRoleName = "staging-worker"
+	for _, test := range []struct {
+		name, account, arn, status string
+	}{
+		{"expected role", w.account, "arn:aws:sts::123456789012:assumed-role/staging-worker/session-1", "connected"},
+		{"different role", w.account, "arn:aws:sts::123456789012:assumed-role/administrator/session-1", "unavailable"},
+		{"IAM user", w.account, "arn:aws:iam::123456789012:user/staging-worker", "unavailable"},
+		{"wrong account", "987654321012", "arn:aws:sts::987654321012:assumed-role/staging-worker/session-1", "unavailable"},
+		{"mismatched ARN account", w.account, "arn:aws:sts::987654321012:assumed-role/staging-worker/session-1", "unavailable"},
+		{"missing session", w.account, "arn:aws:sts::123456789012:assumed-role/staging-worker/", "unavailable"},
+		{"invalid ARN", w.account, "invalid", "unavailable"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			w.awsIdentity = func(context.Context, string) (awsWorkerIdentity, error) {
+				return awsWorkerIdentity{account: test.account, arn: test.arn}, nil
+			}
+			got := w.checkAWS(context.Background(), "us-west-2")
+			if got.Status != test.status || strings.Contains(got.Message, test.arn) {
+				t.Fatalf("unexpected readiness response: %+v", got)
+			}
+		})
+	}
+
+	w.awsIdentity = func(context.Context, string) (awsWorkerIdentity, error) {
+		return awsWorkerIdentity{account: w.account, arn: "arn:aws:sts::123456789012:assumed-role/administrator/session-1"}, nil
+	}
+	w.execute = func(context.Context, string, io.Writer, ...string) ([]byte, error) {
+		t.Fatal("wrong role invoked Terraform")
+		return nil, nil
+	}
+	d := cleanupFixture(t, w, "cleanup_failed")
+	for _, rec := range []*httptest.ResponseRecorder{
+		requestDeployment(w, "POST", "Bearer owner", `{"name":"Site","region":"us-west-2","template":"blank"}`),
+		deleteDeploymentRequest(w, d.ID, "Bearer owner"),
+	} {
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("wrong role returned %d: %s", rec.Code, rec.Body)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(w.root, d.ID, "terraform.tfstate")); err != nil {
+		t.Fatalf("wrong role changed cleanup state: %v", err)
 	}
 }

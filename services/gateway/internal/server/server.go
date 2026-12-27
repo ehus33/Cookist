@@ -337,6 +337,10 @@ func Run() {
 		if err != nil {
 			log.Fatal(err)
 		}
+		deployments.awsRoleName = os.Getenv("COOKIST_AWS_WORKER_ROLE_NAME")
+		if deployments.awsRoleName != "" && !awsRoleNamePattern.MatchString(deployments.awsRoleName) {
+			log.Fatal("COOKIST_AWS_WORKER_ROLE_NAME must be a valid IAM role name")
+		}
 		deployments.accessFile = os.Getenv("COOKIST_DEPLOYMENT_ACCESS_FILE")
 		deployments.localAccess = localAccess
 		deployments.publicOrigin = os.Getenv("COOKIST_PUBLIC_ORIGIN")

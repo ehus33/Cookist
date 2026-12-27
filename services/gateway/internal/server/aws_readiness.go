@@ -6,9 +6,12 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials/ssocreds"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
@@ -22,16 +25,35 @@ type awsReadiness struct {
 	Message string `json:"message,omitempty"`
 }
 
-func awsWorkerAccount(ctx context.Context, region string) (string, error) {
+type awsWorkerIdentity struct {
+	account string
+	arn     string
+}
+
+var awsRoleNamePattern = regexp.MustCompile(`^[A-Za-z0-9+=,.@_-]{1,64}$`)
+
+func awsWorkerIdentityFromSTS(ctx context.Context, region string) (awsWorkerIdentity, error) {
 	cfg, err := config.LoadDefaultConfig(ctx, config.WithRegion(region), config.WithRetryMaxAttempts(1))
 	if err != nil {
-		return "", err
+		return awsWorkerIdentity{}, err
 	}
 	identity, err := sts.NewFromConfig(cfg).GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
 	if err != nil {
-		return "", err
+		return awsWorkerIdentity{}, err
 	}
-	return aws.ToString(identity.Account), nil
+	return awsWorkerIdentity{account: aws.ToString(identity.Account), arn: aws.ToString(identity.Arn)}, nil
+}
+
+func matchesAWSWorkerRole(identity awsWorkerIdentity, roleName string) bool {
+	if roleName == "" {
+		return true
+	}
+	parsed, err := arn.Parse(identity.arn)
+	if err != nil || parsed.Service != "sts" || parsed.Region != "" || parsed.AccountID != identity.account {
+		return false
+	}
+	parts := strings.Split(parsed.Resource, "/")
+	return len(parts) == 3 && parts[0] == "assumed-role" && parts[1] == roleName && parts[2] != ""
 }
 
 func (a deploymentAccess) canCheckAWS() bool {
@@ -41,13 +63,13 @@ func (a deploymentAccess) canCheckAWS() bool {
 func (w *deploymentWorker) checkAWS(ctx context.Context, region string) awsReadiness {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	account, err := w.awsAccount(ctx, region)
-	if err == nil && account == w.account {
+	identity, err := w.awsIdentity(ctx, region)
+	if err == nil && identity.account == w.account && matchesAWSWorkerRole(identity, w.awsRoleName) {
 		return awsReadiness{Status: "connected"}
 	}
 	if err == nil {
-		log.Print("deployment AWS readiness: worker identity does not match configured AWS account")
-		return awsReadiness{"unavailable", "The deployment worker is connected to the wrong AWS account. Ask an operator to check its configuration."}
+		log.Print("deployment AWS readiness: worker identity does not match configured AWS account or role")
+		return awsReadiness{"unavailable", "The deployment worker is connected to the wrong AWS account or role. Ask an operator to check its configuration."}
 	}
 	// SDK error details stay on the server; never return profile or identity data to the browser.
 	log.Printf("deployment AWS readiness: %v", err)

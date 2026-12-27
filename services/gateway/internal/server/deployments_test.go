@@ -63,7 +63,9 @@ func testWorker(t *testing.T) (*deploymentWorker, *httptest.Server) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker.awsAccount = func(context.Context, string) (string, error) { return worker.account, nil }
+	worker.awsIdentity = func(context.Context, string) (awsWorkerIdentity, error) {
+		return awsWorkerIdentity{account: worker.account}, nil
+	}
 	t.Cleanup(core.Close)
 	return worker, core
 }
@@ -530,7 +532,7 @@ func TestDeploymentLimitCountsAllReservedSlots(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			restarted.awsAccount = w.awsAccount
+			restarted.awsIdentity = w.awsIdentity
 			restarted.execute = func(context.Context, string, io.Writer, ...string) ([]byte, error) {
 				t.Error("a capped request must not run Terraform")
 				return nil, errors.New("unexpected execution")
@@ -564,7 +566,7 @@ func TestDeploymentLimitSerializesFourthSlotAcrossWorkers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other.awsAccount = w.awsAccount
+	other.awsIdentity = w.awsIdentity
 	release := make(chan struct{})
 	defer close(release)
 	execute := func(_ context.Context, _ string, _ io.Writer, args ...string) ([]byte, error) {

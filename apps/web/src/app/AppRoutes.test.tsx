@@ -59,6 +59,22 @@ it('allows a local welcome preview without exposing staging logout', () => {
   expect(screen.queryByRole('navigation', { name: 'Staging navigation' })).not.toBeInTheDocument();
 });
 
+it('publishes stable public privacy and terms routes', () => {
+  vi.stubEnv('DEV', false);
+  vi.stubEnv('VITE_LAUNCH_GATE_ENABLED', 'true');
+
+  vi.stubGlobal('location', new URL('https://trymachi.com/privacy'));
+  const privacy = render(<AppRoutes />);
+  expect(screen.getByRole('heading', { name: 'Privacy Policy', level: 1 })).toBeVisible();
+  expect(screen.getByText(/This Privacy Policy describes the Roolinx workspace/)).toBeVisible();
+  privacy.unmount();
+
+  vi.stubGlobal('location', new URL('https://trymachi.com/terms'));
+  render(<AppRoutes />);
+  expect(screen.getByRole('heading', { name: 'Terms of Service', level: 1 })).toBeVisible();
+  expect(screen.getByText(/These Terms of Service apply to the Roolinx workspace/)).toBeVisible();
+});
+
 it.each([
   ['true', 'Roolinx is almost here.'],
   ['false', 'Application authentication'],

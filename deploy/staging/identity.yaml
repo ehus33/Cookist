@@ -1,0 +1,83 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Isolated Cognito user pool for the staging workspace, separate from the ALB access gate.
+
+Resources:
+  WorkspaceUserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: cookist-staging-workspace
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      Schema:
+        - Name: email
+          Required: true
+          Mutable: true
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+      MfaConfiguration: 'ON'
+      EnabledMfas:
+        - SOFTWARE_TOKEN_MFA
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      UserPoolTags:
+        Environment: staging
+
+  WorkspaceClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: cookist-staging-workspace-web
+      UserPoolId: !Ref WorkspaceUserPool
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows:
+        - code
+      AllowedOAuthScopes:
+        - openid
+        - email
+      SupportedIdentityProviders:
+        - COGNITO
+      CallbackURLs:
+        - https://staging.trymachi.com/auth/callback
+      LogoutURLs:
+        - https://staging.trymachi.com/
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      EnableTokenRevocation: true
+      PreventUserExistenceErrors: ENABLED
+      AccessTokenValidity: 15
+      IdTokenValidity: 15
+      RefreshTokenValidity: 1
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+
+  WorkspaceDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Sub cookist-staging-app-${AWS::AccountId}-${AWS::Region}
+      UserPoolId: !Ref WorkspaceUserPool
+
+Outputs:
+  UserPoolId:
+    Value: !Ref WorkspaceUserPool
+  UserPoolClientId:
+    Value: !Ref WorkspaceClient
+  Issuer:
+    Value: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${WorkspaceUserPool}
+  Domain:
+    Value: !Sub https://${WorkspaceDomain}.auth.${AWS::Region}.amazoncognito.com

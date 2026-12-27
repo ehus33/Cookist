@@ -10,7 +10,8 @@
     "dev": "yarn workspace @cookist/web dev",
     "build": "yarn workspace @cookist/web build",
     "test": "yarn workspace @cookist/web test",
-    "typecheck": "yarn workspace @cookist/web typecheck"
+    "typecheck": "yarn workspace @cookist/web typecheck",
+    "production-readiness": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-production-readiness.ps1"
   },
   "devDependencies": {
     "@changesets/cli": "^2.31.1",

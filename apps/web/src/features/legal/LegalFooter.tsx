@@ -39,7 +39,7 @@ export function LegalFooter() {
   </footer>;
 }
 
-function PrivacyPolicy() {
+export function PrivacyPolicy() {
   return <>
     <p>This Privacy Policy describes the Roolinx workspace operated by Ethan Hu. It does not cover the separate privacy practices of operators of sites built on Roolinx.</p>
     <h3>Information the service handles</h3>
@@ -58,9 +58,9 @@ function PrivacyPolicy() {
   </>;
 }
 
-function TermsOfService() {
+export function TermsOfService() {
   return <>
-    <p>These Terms of Service apply to the Roolinx workspace operated by Ethan Hu. Accounts are intended for users age 13 or older; the private test is not intended for production workloads.</p>
+    <p>These Terms of Service apply to the Roolinx workspace operated by Ethan Hu. Accounts are intended for users age 13 or older. AWS resource and third-party service charges are separate from Roolinx subscriptions.</p>
     <h3>Accounts and site content</h3>
     <p>Keep your account credentials secure. Only publish content you have the right to use, including photos, logos, fonts, and other material. If your site collects information from visitors, provide an appropriate privacy notice and handle their information in accordance with applicable law.</p>
     <h3>Subscriptions and cancellation</h3>
