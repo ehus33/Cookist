@@ -54,7 +54,7 @@ function LaunchCountdown({ children, beforeLaunch }: LaunchGateProps) {
 
   return <main className="launch-page">
     <header className="launch-brand">
-      <img src="/roolinx-mascot.svg" width={44} height={44} alt="" />
+      <img src="/roolinx-avatar.png" width={44} height={44} alt="" />
       <strong>Roolinx</strong><span>By Machi</span>
     </header>
     <section className="launch-content" aria-labelledby="launch-title">

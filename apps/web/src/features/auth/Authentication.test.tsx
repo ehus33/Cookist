@@ -143,7 +143,7 @@ describe('Cognito authentication', () => {
   it('gates the app and redirects to sign in or sign up', async () => {
     render(<Authentication />);
     expect(await screen.findByRole('heading', { name: 'Build a site. Deploy to AWS.' })).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Roolinx catgirl mascot' })).toHaveAttribute('src', '/roolinx-mascot.svg');
+    expect(screen.getByRole('img', { name: 'Roolinx avatar' })).toHaveAttribute('src', '/roolinx-avatar.png');
     fireEvent.click(await screen.findByRole('button', { name: 'Sign in or sign up' }));
     expect(mocks.signinRedirect).toHaveBeenCalledOnce();
     expect(screen.queryByRole('button', { name: 'Create an account' })).not.toBeInTheDocument();
