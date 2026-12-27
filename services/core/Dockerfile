@@ -1,7 +1,11 @@
 FROM gradle:8.13-jdk17 AS build
 WORKDIR /build
 COPY services/core/ .
-RUN gradle --no-daemon installDist
+RUN for attempt in 1 2 3; do \
+      gradle --no-daemon installDist && exit 0; \
+      if [ "$attempt" = 3 ]; then exit 1; fi; \
+      sleep 30; \
+    done
 
 FROM eclipse-temurin:17-jre
 WORKDIR /app
