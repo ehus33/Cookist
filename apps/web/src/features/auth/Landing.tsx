@@ -3,8 +3,6 @@ import type { CSSProperties } from 'react';
 import { companyMarketplacePath } from '../builder/companyPackages';
 import { demoPath } from '../builder/siteStarters';
 import { landingCharacters as characters } from './landingCharacters';
-import { LandingCharacterCanvas } from './LandingCharacterCanvas';
-import type { LandingCharacterScene } from './landingCharacterScene';
 import './landing.css';
 
 const integrations = [
@@ -32,9 +30,6 @@ export function Landing({ error, onSignIn, onSignUp, workspacePreview = false }:
   const connections = useRef<HTMLElement>(null);
   const cards = useRef<(HTMLElement | null)[]>([]);
   const tiles = useRef<(HTMLLIElement | null)[]>([]);
-  const sceneRef = useRef<LandingCharacterScene | null>(null);
-  const sceneProgress = useRef(0);
-  const [graphics, setGraphics] = useState('loading');
   const [active, setActive] = useState(0);
 
   useEffect(() => {
@@ -45,8 +40,6 @@ export function Landing({ error, onSignIn, onSignUp, workspacePreview = false }:
       if (!journey.current || !orbit.current || !connections.current || motion?.matches) return;
       const bounds = journey.current.getBoundingClientRect();
       const progress = clamp(-bounds.top / Math.max(1, bounds.height - window.innerHeight));
-      sceneProgress.current = progress;
-      sceneRef.current?.update(progress);
       const radius = Math.min(orbit.current.clientWidth * .34, 460);
       cards.current.forEach((card, index) => {
         if (!card) return;
@@ -124,10 +117,9 @@ export function Landing({ error, onSignIn, onSignUp, workspacePreview = false }:
           </div>
         </div>
 
-        <div className="landing-orbit" ref={orbit} role="group" aria-label="Five ways to bring your ideas to life" data-graphics={graphics}>
+        <div className="landing-orbit" ref={orbit} role="group" aria-label="Five ways to bring your ideas to life">
           <div className="landing-orbit-ring landing-orbit-ring--outer" aria-hidden="true" />
           <div className="landing-orbit-ring landing-orbit-ring--inner" aria-hidden="true" />
-          <LandingCharacterCanvas progress={sceneProgress} sceneRef={sceneRef} onGraphics={setGraphics} />
           {characters.map(({ name, word, color, look }, index) => <figure key={name}
             className="landing-character" ref={element => { cards.current[index] = element; }}
             style={{ '--character-color': color, '--character-index': index } as CSSProperties}>

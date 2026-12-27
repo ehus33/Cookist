@@ -37,19 +37,9 @@ independent. Integrations use locally served product logos in their original col
 With reduced motion enabled, all five characters and the integrations appear in
 static grids. On short phone screens, integrations also use normal document flow
 instead of a pinned animation so every description stays readable.
-The animated carousel uses real Three.js-rendered GLB character
-meshes with perspective, lighting, and side/back views. It renders on scroll and
-resize, not a continuous animation loop. The original transparent WebP artwork
-remains visible while loading, when WebGL 2 is unavailable, or with reduced motion.
-All assets are served locally. Regenerate the five stylized models with
-`node .\scripts\build-landing-characters.mjs`; the original geometry, materials,
-and character palettes are defined in that script. The GLBs can also be imported
-into Blender for further modeling. These are procedural interpretations of the
-concept art, not image-to-3D reconstructions or rigged animation assets.
-Their art direction is adult-proportioned, stylized game characters: restrained
-facial features, swept hair, tailored jackets, boots, gloves, and angular
-sunglasses on three of the five. The retained WebP loading/accessibility artwork
-is the earlier illustration set, not a render of the revised meshes.
+The animated carousel orbits the five transparent WebP character illustrations
+with CSS transforms. It updates on scroll and resize, not a continuous animation
+loop, and becomes a static grid with reduced motion. All assets are served locally.
 
 **Try a sample site** opens the editor without an account. Pick the restaurant
 or contractor starter, edit its content, and try **Phone preview**. Edits stay

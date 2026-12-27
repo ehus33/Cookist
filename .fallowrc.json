@@ -4,7 +4,6 @@
     "services/gateway/internal/server/dynamic_runtime.js"
   ],
   "supportEntry": [
-    "scripts/build-landing-characters.mjs",
     "services/core/cognito/pre-sign-up.test.mjs"
   ]
 }
