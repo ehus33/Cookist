@@ -15,8 +15,10 @@ worker, behind the [Caddy edge](deploy/edge/Caddyfile). Cognito still protects
 workspace access; the public countdown and waitlist do not require a tailnet.
 The gateway uses short-lived EC2 instance-role credentials with the scoped
 test-site policy, not administrator SSO credentials or stored access keys.
-The currently hosted build uses operator-only access and the four-site cap
-below. Encrypted EBS and daily encrypted snapshots protect the state volume.
+The currently hosted build uses operator-only access. Deployment-count behavior
+depends on the running gateway revision and may differ from this source until a
+release is deployed. Encrypted EBS and daily encrypted snapshots protect the
+state volume.
 The hosted gateway's `ALLOWED_ORIGINS` must include `https://trymachi.com`;
 otherwise browser deployment submissions are rejected even when listing works.
 Native apps remain placeholder shells.
@@ -1038,20 +1040,14 @@ sites only; existing sites are unchanged. API clients may send `style` as
 `classic`, `modern`, `warm`, or `bold`; omitting it preserves Classic.
 Unsupported styles are rejected before provisioning.
 
-During the test phase, the worker permits **at most four site deployments total
-across all users**, not four per user or four individual AWS resources. Each
-site creates multiple AWS resources. The server checks the cap while holding
-the shared worker lock and rejects additional creation requests with HTTP 429
-(`deployment_limit`) before starting Terraform. Existing, running, failed,
-and pending deployment directories all reserve slots, even if metadata is
-missing or invalid. The cap survives restarts; it does not delete existing sites
-or automatically free a slot after manual destruction. Successful portal cleanup
-removes the deployment directory and frees its slot.
+The worker has no shared deployment-count cap. Each site creates multiple AWS
+resources and may incur ongoing charges; this is not an AWS account quota or
+spending limit. Worker serialization still prevents concurrent Terraform
+operations from corrupting shared state. Customer tenant `deploymentLimit`
+quotas and subscription entitlements remain enforced where configured.
 
-Use one durable `COOKIST_DEPLOYMENT_ROOT` for all workers and users; separate
-directories, installations, or Terraform runs outside the worker are not covered
-by this cap. Never manually delete state to bypass the limit. This is a conservative test-phase active-site
-cap, not an AWS account-wide quota, spending limit, or automatic cleanup policy.
+Use one durable `COOKIST_DEPLOYMENT_ROOT` for all workers and users so
+deployment ownership and tenant quotas can be checked consistently.
 Deployment access defaults to the configured operator. Optional server-managed
 RBAC/ABAC grants tenant-scoped customer access as described below.
 
@@ -1060,7 +1056,7 @@ RBAC/ABAC grants tenant-scoped customer access as described below.
 `COOKIST_DEPLOYMENT_OWNER` identifies the platform owner by the full verified
 Cognito actor ID returned by `/api/me`, not an email or a browser-provided role.
 The owner can view/manage all deployments and bypass subscription and tenant
-quotas, but not the shared four-site cap or worker serialization.
+quotas. Worker serialization still applies.
 
 Leave `COOKIST_DEPLOYMENT_ACCESS_FILE` empty to keep everyone else denied.
 To grant customer access, set it to an absolute path to a private JSON policy:

@@ -37,7 +37,7 @@ type deploymentAccess struct {
 	TenantID            string `json:"tenantId,omitempty"`
 	Role                string `json:"role"`
 	Subscribed          bool   `json:"subscribed"`
-	Limit               int    `json:"deploymentLimit"`
+	Limit               int    `json:"deploymentLimit,omitempty"`
 	CanList             bool   `json:"canList"`
 	CanCreate           bool   `json:"canCreate"`
 	CanDelete           bool   `json:"canDelete"`
@@ -103,8 +103,7 @@ func loadAccessPolicy(filename string) (accessPolicy, error) {
 		return policy, errors.New("deployment access file requires version 1, members and tenants")
 	}
 	for id, tenant := range policy.Tenants {
-		if !tenantPattern.MatchString(id) || id == "owner" || tenant.DeploymentLimit < 1 ||
-			tenant.DeploymentLimit > maxTestDeployments {
+		if !tenantPattern.MatchString(id) || id == "owner" || tenant.DeploymentLimit < 1 {
 			return policy, errors.New("invalid tenant ID or deployment limit")
 		}
 		switch tenant.SubscriptionStatus {
@@ -144,7 +143,7 @@ func (w *deploymentWorker) accessFor(actor string) (deploymentAccess, error) {
 	access := deploymentAccess{ActorID: actor, Role: "none", PaymentRequired: !w.localAccess}
 	if actor == w.owner {
 		return deploymentAccess{ActorID: actor, TenantID: "owner", Role: "platform_owner",
-			Subscribed: true, Limit: maxTestDeployments, CanList: true, CanCreate: true, CanDelete: true,
+			Subscribed: true, CanList: true, CanCreate: true, CanDelete: true,
 			DatabaseSubscribed: true, DynamicEnabled: w.dynamic != nil, CanUseDynamic: w.dynamic != nil}, nil
 	}
 	member, ok := policy.Members[actor]

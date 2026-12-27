@@ -75,8 +75,6 @@ type deployment struct {
 	LastUpdateError string `json:"lastUpdateError,omitempty"`
 }
 
-const maxTestDeployments = 4
-
 type deploymentWorker struct {
 	coreURL, owner, root, terraform, account string
 	awsRoleName                              string
@@ -418,13 +416,12 @@ func (w *deploymentWorker) create(rw http.ResponseWriter, r *http.Request, acces
 		jsonError(rw, 500, "storage_error", "Unable to check the deployment limit; operator recovery is required.")
 		return
 	}
-	count, tenantCount := 0, 0
+	tenantCount := 0
 	alreadyHasSite := false
 	for _, entry := range entries {
 		name := entry.Name()
 		pendingID := strings.TrimSuffix(strings.TrimPrefix(name, "."), ".pending")
 		if idPattern.MatchString(name) || (name == "."+pendingID+".pending" && idPattern.MatchString(pendingID)) {
-			count++
 			if access.Role != "platform_owner" || crmSettings.Enabled {
 				siteID := name
 				if name != pendingID {
@@ -453,11 +450,6 @@ func (w *deploymentWorker) create(rw http.ResponseWriter, r *http.Request, acces
 			jsonError(rw, 429, "tenant_deployment_limit", "Your organization has reached its deployment limit. Clean up an existing deployment before creating another.")
 			return
 		}
-	}
-	if count >= maxTestDeployments {
-		w.removeLock()
-		jsonError(rw, 429, "deployment_limit", "The test phase allows at most four site deployments across all users. Running and failed deployments also count.")
-		return
 	}
 	var id [16]byte
 	if _, err = rand.Read(id[:]); err != nil {
