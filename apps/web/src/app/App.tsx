@@ -631,7 +631,7 @@ export function App({ authenticatedSession, onSignOut, authError }: {
   return <main className={`workspace${creating && template === 'builder' ? ' has-page-builder' : ''}${!moneyAccountPage && !companyWorkspacePage && !companyHostingPage && !launchId && deploymentView === 'city' ? ' has-city-view' : ''}${moneyAccountPage ? ' has-money-page' : ''}${companyWorkspacePage || companyHostingPage ? ' has-company-workspace' : ''}`}>
     <header>
       <div className="workspace-brand">
-        <img src="/roolinx-mascot.svg" width={64} height={64} alt="Roolinx catgirl mascot" />
+        <img src="/roolinx-avatar.png" width={64} height={64} alt="Roolinx avatar" />
         <div>
           <h1>Roolinx</h1>
           <p>By Machi</p>

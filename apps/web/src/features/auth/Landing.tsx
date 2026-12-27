@@ -100,7 +100,7 @@ export function Landing({ error, onSignIn, onSignUp, workspacePreview = false }:
   return <main className="roolinx-landing" id="landing-start">
     <header className="landing-header">
       <a className="landing-brand" href="#landing-start" aria-label="Roolinx home">
-        <img src="/roolinx-mascot.svg" width={38} height={38} alt="Roolinx catgirl mascot" />
+        <img src="/roolinx-avatar.png" width={38} height={38} alt="Roolinx avatar" />
         <strong>Roolinx<span>by Machi</span></strong>
       </a>
       <nav aria-label="Explore Roolinx">

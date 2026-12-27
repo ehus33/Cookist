@@ -6,7 +6,7 @@ service. An optional owner-default worker can create Terraform-managed sites,
 with configurable tenant roles and entitlement checks.
 It is disabled until explicitly configured.
 
-The web app uses an original [catgirl mascot](apps/web/public/roolinx-mascot.svg).
+The web app uses the Roolinx avatar image at [apps/web/public/roolinx-avatar.png](apps/web/public/roolinx-avatar.png).
 Existing `Cookist` and `COOKIST_*` technical identifiers are retained for compatibility.
 
 The hosted prelaunch site at `https://trymachi.com` is publicly reachable over
